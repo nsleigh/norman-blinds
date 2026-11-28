@@ -16,12 +16,10 @@ from custom_components.norman_blinds.const import CONF_FAVORITE_POSITION, DOMAIN
 
 from .conftest import LIVING_ID, ROOMS, STUDY_ID, WINDOWS, combined_state
 
-# Blind entity ids follow the names the integration builds ("<room> - <blind>").
-# Room covers and buttons sit on the hub device, so HA prefixes the hub's name.
-HUB = "normanhub_abcdef"
+# Entity ids follow the names the integration builds ("<room> - <blind>").
 STUDY_BLIND = "cover.study_id_3cce"
-STUDY_ROOM = f"cover.{HUB}_study"
-LIVING_ROOM = f"cover.{HUB}_living_room"
+STUDY_ROOM = "cover.study"
+LIVING_ROOM = "cover.living_room"
 BAY_BLIND = "cover.living_room_bay"
 
 
@@ -95,6 +93,62 @@ async def test_new_blind_added_without_restart(
 
     assert hass.states.get("cover.living_room_new") is not None
     assert hass.states.get("sensor.living_room_new_battery") is not None
+
+
+async def test_room_entities_on_room_device(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    """Room covers and buttons get their room's device, not the hub's.
+
+    HA puts the device name in front of entity names; on the hub device they
+    read "NORMANHUB_ABCDEF Study".
+    """
+
+    await setup_integration(hass, config_entry)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+
+    hub = dev_reg.async_get_device_by_identifier((DOMAIN, "hub"), config_entry.entry_id)
+    assert hub.name == "NORMANHUB_ABCDEF"
+    assert hub.sw_version == "1.2.3"
+    room = dev_reg.async_get_device_by_identifier(
+        (DOMAIN, f"room_{STUDY_ID}"), config_entry.entry_id
+    )
+    assert room.name == "Study"
+    assert room.via_device_id == hub.id
+
+    for entity_id in (STUDY_ROOM, "button.study_view", "button.study_favorite"):
+        assert ent_reg.async_get(entity_id).device_id == room.id
+
+    assert hass.states.get(STUDY_ROOM).attributes["friendly_name"] == "Study"
+    assert hass.states.get(LIVING_ROOM).attributes["friendly_name"] == "Living Room"
+    assert hass.states.get("button.study_view").attributes["friendly_name"] == "Study View"
+    assert (
+        hass.states.get(STUDY_BLIND).attributes["friendly_name"] == "Study - Id 3cce"
+    )
+
+
+async def test_existing_room_entities_keep_their_ids(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    """Upgrading moves the entities to the room device without renaming them."""
+
+    config_entry.add_to_hass(hass)
+    ent_reg = er.async_get(hass)
+    old = ent_reg.async_get_or_create(
+        "cover", DOMAIN, f"room_{STUDY_ID}", config_entry=config_entry,
+        suggested_object_id="normanhub_abcdef_study",
+    )
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    entry = ent_reg.async_get(old.entity_id)
+    room = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, f"room_{STUDY_ID}"), config_entry.entry_id
+    )
+    assert entry.device_id == room.id
+    assert hass.states.get(old.entity_id).attributes["friendly_name"] == "Study"
 
 
 # --- covers -----------------------------------------------------------------
@@ -249,7 +303,7 @@ async def test_view_privacy_buttons(
     await setup_integration(hass, config_entry)
     polls = mock_api.async_get_combined_state.await_count
 
-    await press(hass, f"button.{HUB}_study_{preset}")
+    await press(hass, f"button.study_{preset}")
 
     mock_api.async_set_room_preset.assert_awaited_once_with(STUDY_ID, preset)
     mock_api.async_room_favorite.assert_not_awaited()
@@ -261,7 +315,7 @@ async def test_favorite_button_uses_default_position(
 ) -> None:
     await setup_integration(hass, config_entry)
 
-    await press(hass, f"button.{HUB}_study_favorite")
+    await press(hass, "button.study_favorite")
 
     mock_api.async_room_favorite.assert_awaited_once_with(STUDY_ID, 65)
     mock_api.async_set_room_preset.assert_not_awaited()
@@ -278,7 +332,7 @@ async def test_favorite_button_uses_option(
     )
     await setup_integration(hass, entry)
 
-    await press(hass, f"button.{HUB}_living_room_favorite")
+    await press(hass, "button.living_room_favorite")
 
     mock_api.async_room_favorite.assert_awaited_once_with(LIVING_ID, 50)
 
@@ -293,7 +347,7 @@ async def test_buttons_from_windows_when_no_rooms(
     await setup_integration(hass, config_entry)
 
     assert len(hass.states.async_entity_ids("button")) == 3 * len(ROOMS)
-    assert hass.states.get(f"button.{HUB}_study_view").state != "unavailable"
+    assert hass.states.get("button.study_view").state != "unavailable"
 
 
 # --- device removal ---------------------------------------------------------
@@ -307,10 +361,18 @@ async def test_only_stale_devices_can_be_removed(
 
     live = dev_reg.async_get_device_by_identifier((DOMAIN, "window_15566"), config_entry.entry_id)
     hub = dev_reg.async_get_device_by_identifier((DOMAIN, "hub"), config_entry.entry_id)
+    room = dev_reg.async_get_device_by_identifier(
+        (DOMAIN, f"room_{STUDY_ID}"), config_entry.entry_id
+    )
     stale = dev_reg.async_get_or_create(
         config_entry_id=config_entry.entry_id, identifiers={(DOMAIN, "window_99999")}
+    )
+    stale_room = dev_reg.async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers={(DOMAIN, "room_99999")}
     )
 
     assert not await async_remove_config_entry_device(hass, config_entry, live)
     assert not await async_remove_config_entry_device(hass, config_entry, hub)
+    assert not await async_remove_config_entry_device(hass, config_entry, room)
     assert await async_remove_config_entry_device(hass, config_entry, stale)
+    assert await async_remove_config_entry_device(hass, config_entry, stale_room)

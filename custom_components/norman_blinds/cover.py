@@ -7,11 +7,13 @@ from typing import Any
 from homeassistant.components.cover import CoverDeviceClass, CoverEntity, CoverEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import ALLOWED_POSITIONS, DEFAULT_REFRESH_DELAY, DOMAIN, LOGGER
 from .coordinator import NormanBlindsDataUpdateCoordinator
+from .devices import room_device_info
 
 
 async def async_setup_entry(
@@ -90,21 +92,13 @@ class NormanBlindsRoomCover(CoordinatorEntity[NormanBlindsDataUpdateCoordinator]
         self._attr_unique_id = (
             f"room_{self._room_id}" if self._room_id is not None else f"room_{self._attr_name}"
         )
-        self._attr_suggested_area = room_name
-        hub_name = (coordinator.data.get("gateway") or {}).get("hubName") or "Norman Gateway"
-        hub_version = (coordinator.data.get("gateway") or {}).get("swVer")
-        self._device_info = {
-            "identifiers": {(DOMAIN, "hub")},
-            "name": hub_name,
-            "manufacturer": "Norman",
-            "sw_version": hub_version,
-        }
+        self._device_info = room_device_info(self._room_id, room_name)
         self._update_from_state()
         self._attr_available = self._room_id is not None
 
     @property
-    def device_info(self) -> dict[str, Any]:
-        """Return device info for the hub."""
+    def device_info(self) -> DeviceInfo:
+        """Return device info for the room."""
 
         return self._device_info
 

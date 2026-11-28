@@ -1,0 +1,54 @@
+"""Device registry helpers shared by the platforms."""
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.helpers.device_registry import DeviceInfo
+
+from .const import DOMAIN
+
+HUB_IDENTIFIER = (DOMAIN, "hub")
+
+
+def room_identifier(room_id: Any, room_name: str | None) -> tuple[str, str]:
+    """Return the device identifier for a room."""
+
+    return (DOMAIN, f"room_{room_id if room_id is not None else room_name}")
+
+
+def room_device_info(room_id: Any, room_name: str | None) -> DeviceInfo:
+    """Return device info for a room, linked to the hub.
+
+    Room covers and preset buttons live on their room's device rather than the
+    hub's: Home Assistant puts the device name in front of every entity's name
+    and entity id, so on the hub they'd read "<hub name> Study".
+
+    No suggested_area: HA would create an area named after the room and put
+    that in front of the entity ids too ("cover.study_study").
+    """
+
+    name = room_name or (f"Room {room_id}" if room_id is not None else "Room")
+    return DeviceInfo(
+        identifiers={room_identifier(room_id, room_name)},
+        name=name,
+        manufacturer="Norman",
+        model="Room",
+        via_device=HUB_IDENTIFIER,
+    )
+
+
+def window_room_id(window: dict[str, Any]) -> Any:
+    """Return the room id a window payload points at (field names vary)."""
+
+    return (
+        window.get("roomId")
+        or window.get("room_id")
+        or window.get("room")
+        or window.get("RId")
+    )
+
+
+def room_id(room: dict[str, Any]) -> Any:
+    """Return a room payload's id (field names vary)."""
+
+    return room.get("Id") or room.get("id") or room.get("roomId")

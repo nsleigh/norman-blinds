@@ -18,6 +18,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import NormanBlindsDataUpdateCoordinator
+from .devices import room_device_info
 
 PRESET_BUTTONS: list[ButtonEntityDescription] = [
     ButtonEntityDescription(key="view", translation_key="view"),
@@ -126,13 +127,7 @@ class NormanBlindsRoomPresetButton(
         suffix = description.key
         base_id = self._room_id if self._room_id is not None else self._room_name
         self._attr_unique_id = f"room_{base_id}_preset_{suffix}"
-        gateway = coordinator.data.get("gateway") or {}
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, "hub")},
-            "name": gateway.get("hubName") or "Norman Gateway",
-            "manufacturer": "Norman",
-            "sw_version": gateway.get("swVer"),
-        }
+        self._attr_device_info = room_device_info(self._room_id, room_name)
 
     @property
     def available(self) -> bool:

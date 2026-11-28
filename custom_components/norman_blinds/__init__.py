@@ -10,6 +10,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import NormanBlindsApiClient
 from .const import CONF_HOST, CONF_PASSWORD, DEFAULT_PASSWORD, DOMAIN
 from .coordinator import NormanBlindsDataUpdateCoordinator
+from .devices import HUB_IDENTIFIER, room_id, room_identifier, window_room_id
 
 PLATFORMS: list[Platform] = [Platform.COVER, Platform.SENSOR, Platform.BUTTON]
 
@@ -28,6 +29,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     coordinator = NormanBlindsDataUpdateCoordinator(hass, api)
     await coordinator.async_config_entry_first_refresh()
+
+    # No entity lives on the hub device, but room and blind devices link to it
+    # (via_device), so register it here.
+    gateway = coordinator.data.get("gateway") or {}
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={HUB_IDENTIFIER},
+        name=gateway.get("hubName") or "Norman Gateway",
+        manufacturer="Norman",
+        sw_version=gateway.get("swVer"),
+    )
 
     hass.data[DOMAIN][entry.entry_id] = {
         "api": api,
@@ -64,11 +76,16 @@ async def async_remove_config_entry_device(
         return True
 
     coordinator: NormanBlindsDataUpdateCoordinator = data["coordinator"]
-    known_ids = {(DOMAIN, "hub")}
+    known_ids = {HUB_IDENTIFIER}
+    for room in coordinator.data.get("rooms") or []:
+        known_ids.add(room_identifier(room_id(room), None))
     for item in coordinator.data.get("windows", []):
         window = item.get("window") or {}
         window_id = window.get("Id") or window.get("id")
         if window_id is not None:
             known_ids.add((DOMAIN, f"window_{window_id}"))
+        # Buttons build rooms from windows when getRoomInfo lists none.
+        if (rid := window_room_id(window)) is not None:
+            known_ids.add(room_identifier(rid, None))
 
     return device_entry.identifiers.isdisjoint(known_ids)
