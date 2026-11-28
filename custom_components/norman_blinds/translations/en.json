@@ -16,6 +16,14 @@
         "data": {
           "password": "Password"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigure your Norman hub",
+        "description": "Change the hub's address or password. It must still be the same hub.",
+        "data": {
+          "host": "Host",
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -25,7 +33,9 @@
     },
     "abort": {
       "already_configured": "This hub is already configured",
-      "reauth_successful": "Re-authentication was successful"
+      "reauth_successful": "Re-authentication was successful",
+      "wrong_hub": "A different Norman hub answered at that address. To add another hub, add the integration again instead.",
+      "reconfigure_successful": "Reconfiguration was successful"
     }
   },
   "entity": {

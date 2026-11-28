@@ -52,6 +52,8 @@ The integration asks for:
 - **Host**: the hub's IP address or its mDNS name, e.g. `NORMANHUB_9DDD2D.local` (`NORMANHUB_` followed by the last 6 hex digits of its MAC address).
 - **Password**: leave it as `123456789`. Every hub seen so far uses it, and it doesn't appear to be changeable.
 
+The integration identifies the hub by its ID, not its address. If the hub's address changes, open the integration and choose **Reconfigure** to enter the new one; HA refuses it if a different hub answers there.
+
 ## Limitations
 
 - **Positions are what the hub last commanded, not a measurement.** The blinds don't report where they are, so a blind moved by hand, or by a command the hub doesn't record, shows the wrong position until it's next moved from HA or the app.

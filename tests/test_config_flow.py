@@ -1,7 +1,7 @@
 """Tests for the config, reauth and options flows."""
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
 from aiohttp import ClientError
@@ -19,9 +19,20 @@ from custom_components.norman_blinds.const import (
     DOMAIN,
 )
 
-from .conftest import HOST, combined_state
+from .conftest import GATEWAY_INFO, HOST, HUB_ID, PASSWORD, combined_state
 
 VALIDATE = "custom_components.norman_blinds.config_flow.NormanBlindsApiClient.async_get_combined_state"
+GATEWAY = "custom_components.norman_blinds.config_flow.NormanBlindsApiClient.gateway_info"
+NEW_HOST = "192.168.1.77"
+
+
+@pytest.fixture(autouse=True)
+def hub_reports():
+    """The hub that answers validation; tests can change which hub it is."""
+
+    with patch(GATEWAY, new_callable=PropertyMock) as gateway:
+        gateway.return_value = GATEWAY_INFO
+        yield gateway
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +61,40 @@ async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == HOST
     assert result["data"] == {CONF_HOST: HOST, CONF_PASSWORD: DEFAULT_PASSWORD}
+    # Keyed by the hub, not its address.
+    assert result["result"].unique_id == HUB_ID
+
+
+async def test_user_flow_falls_back_to_host_without_hub_id(
+    hass: HomeAssistant, hub_reports: PropertyMock
+) -> None:
+    hub_reports.return_value = {}
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: HOST, CONF_PASSWORD: DEFAULT_PASSWORD}
+        )
+
     assert result["result"].unique_id == HOST
+
+
+async def test_user_flow_aborts_for_legacy_entry_with_same_host(
+    hass: HomeAssistant, legacy_entry: MockConfigEntry
+) -> None:
+    legacy_entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: HOST, CONF_PASSWORD: DEFAULT_PASSWORD}
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
 
 
 @pytest.mark.parametrize(
@@ -137,3 +181,88 @@ async def test_options_flow_sets_favorite_position(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.options == {CONF_FAVORITE_POSITION: 50}
+
+
+async def test_reauth_refuses_a_different_hub(
+    hass: HomeAssistant, config_entry: MockConfigEntry, hub_reports: PropertyMock
+) -> None:
+    config_entry.add_to_hass(hass)
+    result = await config_entry.start_reauth_flow(hass)
+    hub_reports.return_value = {**GATEWAY_INFO, "hubId": "OTHER_HUB"}
+
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_PASSWORD: "new-password"}
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_hub"
+    assert config_entry.data[CONF_PASSWORD] == PASSWORD
+
+
+async def test_reconfigure_changes_host(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    config_entry.add_to_hass(hass)
+    result = await config_entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: NEW_HOST, CONF_PASSWORD: PASSWORD}
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert config_entry.data[CONF_HOST] == NEW_HOST
+    assert config_entry.title == NEW_HOST
+    assert config_entry.unique_id == HUB_ID
+
+
+async def test_reconfigure_refuses_a_different_hub(
+    hass: HomeAssistant, config_entry: MockConfigEntry, hub_reports: PropertyMock
+) -> None:
+    config_entry.add_to_hass(hass)
+    result = await config_entry.start_reconfigure_flow(hass)
+    hub_reports.return_value = {**GATEWAY_INFO, "hubId": "OTHER_HUB"}
+
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: NEW_HOST, CONF_PASSWORD: PASSWORD}
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_hub"
+    assert config_entry.data[CONF_HOST] == HOST
+
+
+async def test_reconfigure_shows_connection_errors(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    config_entry.add_to_hass(hass)
+    result = await config_entry.start_reconfigure_flow(hass)
+
+    with patch(VALIDATE, AsyncMock(side_effect=TimeoutError())):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: NEW_HOST, CONF_PASSWORD: PASSWORD}
+        )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_reconfigure_rekeys_a_legacy_entry(
+    hass: HomeAssistant, legacy_entry: MockConfigEntry
+) -> None:
+    legacy_entry.add_to_hass(hass)
+    result = await legacy_entry.start_reconfigure_flow(hass)
+
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: NEW_HOST, CONF_PASSWORD: PASSWORD}
+        )
+
+    assert result["reason"] == "reconfigure_successful"
+    assert legacy_entry.unique_id == HUB_ID
+    assert legacy_entry.data[CONF_HOST] == NEW_HOST

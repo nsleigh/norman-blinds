@@ -16,14 +16,21 @@ from custom_components.norman_blinds.api import (
 from custom_components.norman_blinds.const import MAX_TOLERATED_UPDATE_FAILURES
 from custom_components.norman_blinds.coordinator import NormanBlindsDataUpdateCoordinator
 
-from .conftest import GATEWAY_INFO, combined_state
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.norman_blinds.api import NormanBlindsWrongHubError
+from custom_components.norman_blinds.const import DOMAIN
+
+from .conftest import GATEWAY_INFO, HUB_ID, combined_state
 
 
 def make_coordinator(hass: HomeAssistant) -> tuple[NormanBlindsDataUpdateCoordinator, MagicMock]:
     api = MagicMock()
     api.async_get_combined_state = AsyncMock(side_effect=lambda: combined_state())
     api.gateway_info = GATEWAY_INFO
-    return NormanBlindsDataUpdateCoordinator(hass, api), api
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data={"host": "h"})
+    entry.add_to_hass(hass)
+    return NormanBlindsDataUpdateCoordinator(hass, entry, api), api
 
 
 async def test_update_adds_gateway_info(hass: HomeAssistant) -> None:
@@ -78,3 +85,12 @@ async def test_success_resets_failure_count(hass: HomeAssistant) -> None:
             await coordinator._async_update_data()
         api.async_get_combined_state.side_effect = lambda: combined_state()
         coordinator.data = await coordinator._async_update_data()
+
+
+async def test_wrong_hub_is_not_served_from_cache(hass: HomeAssistant) -> None:
+    coordinator, api = make_coordinator(hass)
+    coordinator.data = await coordinator._async_update_data()
+    api.async_get_combined_state.side_effect = NormanBlindsWrongHubError("other hub")
+
+    with pytest.raises(UpdateFailed, match="Reconfigure"):
+        await coordinator._async_update_data()

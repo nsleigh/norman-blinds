@@ -198,7 +198,9 @@ class NormanBlindsRoomCover(CoordinatorEntity[NormanBlindsDataUpdateCoordinator]
             LOGGER.warning("Cannot set position; missing room id for %s", self.name)
             return
 
-        await self.coordinator.api.async_set_room_position(self._room_id, target)
+        await self.coordinator.async_command(
+            self.coordinator.api.async_set_room_position(self._room_id, target)
+        )
         open_percent = max(0, min(100, 100 - target))
         self._attr_current_cover_position = open_percent
         self._attr_is_closed = open_percent == 0
@@ -364,7 +366,9 @@ class NormanBlindsCover(CoordinatorEntity[NormanBlindsDataUpdateCoordinator], Co
             LOGGER.warning("Cannot set position; missing window id for %s", self.name)
             return
 
-        await self.coordinator.api.async_set_window_position(self._window_id, target)
+        await self.coordinator.async_command(
+            self.coordinator.api.async_set_window_position(self._window_id, target)
+        )
         open_percent = max(0, min(100, 100 - target))
         self._attr_current_cover_position = open_percent
         self._attr_is_closed = open_percent == 0

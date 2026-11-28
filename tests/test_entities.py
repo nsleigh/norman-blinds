@@ -14,7 +14,14 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.norman_blinds import async_remove_config_entry_device
 from custom_components.norman_blinds.const import CONF_FAVORITE_POSITION, DOMAIN
 
-from .conftest import LIVING_ID, ROOMS, STUDY_ID, WINDOWS, combined_state
+from homeassistant.exceptions import HomeAssistantError
+
+from custom_components.norman_blinds.api import (
+    NormanBlindsCommandError,
+    NormanBlindsWrongHubError,
+)
+
+from .conftest import HOST, HUB_ID, LIVING_ID, ROOMS, STUDY_ID, WINDOWS, combined_state
 
 # Entity ids follow the names the integration builds ("<room> - <blind>").
 STUDY_BLIND = "cover.study_id_3cce"
@@ -330,7 +337,7 @@ async def test_favorite_button_uses_option(
 ) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN,
-        unique_id="hub",
+        unique_id=HUB_ID,
         data={"host": "hub", "password": "x"},
         options={CONF_FAVORITE_POSITION: 50},
     )
@@ -380,3 +387,84 @@ async def test_only_stale_devices_can_be_removed(
     assert not await async_remove_config_entry_device(hass, config_entry, room)
     assert await async_remove_config_entry_device(hass, config_entry, stale)
     assert await async_remove_config_entry_device(hass, config_entry, stale_room)
+
+
+# --- hub identity ------------------------------------------------------------
+
+
+async def test_legacy_entry_is_rekeyed_by_hub_id(
+    hass: HomeAssistant, legacy_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, legacy_entry)
+
+    assert legacy_entry.unique_id == HUB_ID
+    api = hass.data[DOMAIN][legacy_entry.entry_id]["api"]
+    assert api.expected_hub_id == HUB_ID
+
+
+async def test_legacy_entry_not_rekeyed_onto_another_entry(
+    hass: HomeAssistant, legacy_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data={"host": "other"}).add_to_hass(hass)
+
+    await setup_integration(hass, legacy_entry)
+
+    assert legacy_entry.unique_id == HOST
+
+
+async def test_hub_keyed_entry_checks_hub_id(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+
+    assert hass.data[DOMAIN][config_entry.entry_id]["api"].expected_hub_id == HUB_ID
+
+
+async def test_wrong_hub_at_setup_retries(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    mock_api.async_get_combined_state.side_effect = NormanBlindsWrongHubError("other")
+    config_entry.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(config_entry.entry_id)
+
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+# --- rejected commands -------------------------------------------------------
+
+
+async def test_rejected_cover_command_is_reported(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    before = hass.states.get(STUDY_BLIND).attributes["current_position"]
+    mock_api.async_set_window_position.side_effect = NormanBlindsCommandError(
+        "Hub rejected the command (errorCode -5)"
+    )
+
+    with pytest.raises(HomeAssistantError, match="errorCode -5"):
+        await cover_service(hass, "close_cover", STUDY_BLIND)
+
+    # No optimistic update for a command the hub refused.
+    assert hass.states.get(STUDY_BLIND).attributes["current_position"] == before
+
+
+async def test_unreachable_hub_on_command_is_reported(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    mock_api.async_set_room_position.side_effect = TimeoutError()
+
+    with pytest.raises(HomeAssistantError, match="Couldn't send"):
+        await cover_service(hass, "open_cover", STUDY_ROOM)
+
+
+async def test_rejected_button_press_is_reported(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    mock_api.async_room_favorite.side_effect = NormanBlindsCommandError("rejected")
+
+    with pytest.raises(HomeAssistantError, match="rejected"):
+        await press(hass, "button.study_favorite")

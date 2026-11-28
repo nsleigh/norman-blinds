@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import NormanBlindsApiClient
+from .api import NormanBlindsApiClient, hub_id_from
 from .const import CONF_HOST, CONF_PASSWORD, DEFAULT_PASSWORD, DOMAIN
 from .coordinator import NormanBlindsDataUpdateCoordinator
 from .devices import HUB_IDENTIFIER, room_id, room_identifier, window_room_id
@@ -27,8 +27,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.data.get(CONF_PASSWORD, DEFAULT_PASSWORD),
     )
 
-    coordinator = NormanBlindsDataUpdateCoordinator(hass, api)
+    if not is_legacy_entry(entry):
+        api.expected_hub_id = entry.unique_id
+
+    coordinator = NormanBlindsDataUpdateCoordinator(hass, entry, api)
     await coordinator.async_config_entry_first_refresh()
+
+    # Entries made before v0.3.14 are keyed by host. Re-key them by the hub's
+    # stable hubId so an address change can be handled by Reconfigure.
+    reported = hub_id_from(api.gateway_info)
+    if is_legacy_entry(entry) and reported is not None:
+        if hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, reported) is None:
+            hass.config_entries.async_update_entry(entry, unique_id=reported)
+            api.expected_hub_id = reported
 
     # No entity lives on the hub device, but room and blind devices link to it
     # (via_device_id), so register it here.
@@ -90,3 +101,9 @@ async def async_remove_config_entry_device(
             known_ids.add(room_identifier(rid, None))
 
     return device_entry.identifiers.isdisjoint(known_ids)
+
+
+def is_legacy_entry(entry: ConfigEntry) -> bool:
+    """Return True for an entry still keyed by host rather than hubId."""
+
+    return entry.unique_id is None or entry.unique_id == entry.data.get(CONF_HOST)

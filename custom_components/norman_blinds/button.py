@@ -164,11 +164,15 @@ class NormanBlindsRoomPresetButton(
             position = int(
                 self._entry.options.get(CONF_FAVORITE_POSITION, DEFAULT_FAVORITE_POSITION)
             )
-            await self.coordinator.api.async_room_favorite(self._room_id, position)
+            await self.coordinator.async_command(
+                self.coordinator.api.async_room_favorite(self._room_id, position)
+            )
             delay = FAVORITE_RECORD_DELAY + DEFAULT_REFRESH_DELAY
         else:
-            await self.coordinator.api.async_set_room_preset(
-                self._room_id, self.entity_description.key
+            await self.coordinator.async_command(
+                self.coordinator.api.async_set_room_preset(
+                    self._room_id, self.entity_description.key
+                )
             )
             delay = DEFAULT_REFRESH_DELAY
         self.coordinator.hass.async_create_task(self._delayed_refresh(delay))

@@ -37,6 +37,14 @@ class NormanBlindsGatewayBusyError(NormanBlindsApiError):
     """Raised when the gateway temporarily refuses login (e.g. during a scheduled job)."""
 
 
+class NormanBlindsWrongHubError(NormanBlindsApiError):
+    """Raised when a different hub (by hubId) answers at the configured address."""
+
+
+class NormanBlindsCommandError(NormanBlindsApiError):
+    """Raised when the gateway rejects a RemoteControl command (nonzero errorCode)."""
+
+
 class NormanBlindsApiClient:
     """Thin async client for the local Norman gateway."""
 
@@ -49,6 +57,8 @@ class NormanBlindsApiClient:
         self._app_version = DEFAULT_APP_VERSION
         self._gateway_info: dict[str, Any] = {}
         self._timeout = ClientTimeout(total=DEFAULT_REQUEST_TIMEOUT)
+        # The hubId this client must be talking to; None skips the check.
+        self.expected_hub_id: str | None = None
         # Delayed "record the favourite position" steps, keyed by room id.
         self._pending_records: dict[str, asyncio.Task[None]] = {}
 
@@ -151,11 +161,24 @@ class NormanBlindsApiClient:
                     raise NormanBlindsGatewayBusyError(
                         f"Gateway busy, login errorCode: {error_code}"
                     )
-                self._gateway_info = {
+                gateway_info = {
                     "hubName": login_data.get("hubName"),
                     "hubId": login_data.get("hubId"),
                     "swVer": login_data.get("swVer"),
                 }
+                reported = hub_id_from(gateway_info)
+                if (
+                    self.expected_hub_id is not None
+                    and reported is not None
+                    and reported != self.expected_hub_id
+                ):
+                    # Don't use the session: no data is read and no command is sent
+                    # to a hub other than the configured one.
+                    raise NormanBlindsWrongHubError(
+                        f"A different Norman hub ({reported}) answered at {self._host}; "
+                        f"expected {self.expected_hub_id}"
+                    )
+                self._gateway_info = gateway_info
 
             self._logged_in = True
             LOGGER.debug(
@@ -231,6 +254,28 @@ class NormanBlindsApiClient:
                         allow_retry=False,
                     )
                 raise NormanBlindsApiError(f"Gateway returned error code {error_code} for {endpoint}")
+
+            # RemoteControl is fire-and-forget: no errorCode (or 0) means accepted,
+            # anything else means the hub rejected the command.
+            if endpoint == REMOTE_CONTROL_ENDPOINT and isinstance(data, dict):
+                error_code = data.get("errorCode")
+                if error_code not in (None, 0, "0"):
+                    if str(error_code) == "-13" and allow_retry:
+                        # Session rejected: log in again and retry once.
+                        LOGGER.info("Retrying %s after forced login due to errorCode -13", endpoint)
+                        await self._login(force=True)
+                        return await self._request(
+                            endpoint,
+                            payload,
+                            allow_reauth=False,
+                            allow_retry=False,
+                        )
+                    LOGGER.warning(
+                        "Gateway rejected command %s with errorCode %s", payload, error_code
+                    )
+                    raise NormanBlindsCommandError(
+                        f"Hub rejected the command (errorCode {error_code})"
+                    )
             return data
 
     async def async_get_room_info(self, *, allow_retry: bool = True) -> list[dict[str, Any]]:
@@ -425,3 +470,13 @@ class NormanBlindsApiClient:
         """Return cached gateway info from login."""
 
         return self._gateway_info
+
+
+def hub_id_from(gateway_info: dict[str, Any]) -> str | None:
+    """Return the hub's stable id (GatewayLogin's hubId), or None if it has none."""
+
+    value = gateway_info.get("hubId")
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None

@@ -66,7 +66,8 @@ WINDOWS: list[dict[str, Any]] = [
     },
 ]
 
-GATEWAY_INFO = {"hubName": "NORMANHUB_ABCDEF", "hubId": "abc", "swVer": "1.2.3"}
+HUB_ID = "MBAHUB_FAE224"
+GATEWAY_INFO = {"hubName": "NORMANHUB_ABCDEF", "hubId": HUB_ID, "swVer": "1.2.3"}
 
 
 def combined_state(
@@ -94,7 +95,19 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 
 @pytest.fixture
 def config_entry() -> MockConfigEntry:
-    """A config entry for one hub."""
+    """A config entry for one hub, keyed by its hubId (v0.3.14 on)."""
+
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title=HOST,
+        unique_id=HUB_ID,
+        data={CONF_HOST: HOST, CONF_PASSWORD: PASSWORD},
+    )
+
+
+@pytest.fixture
+def legacy_entry() -> MockConfigEntry:
+    """A config entry made before v0.3.14, keyed by host."""
 
     return MockConfigEntry(
         domain=DOMAIN,

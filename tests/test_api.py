@@ -12,7 +12,10 @@ from custom_components.norman_blinds.api import (
     NormanBlindsApiClient,
     NormanBlindsApiError,
     NormanBlindsAuthError,
+    NormanBlindsCommandError,
     NormanBlindsGatewayBusyError,
+    NormanBlindsWrongHubError,
+    hub_id_from,
 )
 from custom_components.norman_blinds.const import (
     LOGIN_ATTEMPTS,
@@ -22,7 +25,7 @@ from custom_components.norman_blinds.const import (
     WINDOW_INFO_ENDPOINT,
 )
 
-from .conftest import GATEWAY_INFO, ROOMS, STUDY_ID, WINDOWS
+from .conftest import GATEWAY_INFO, HUB_ID, ROOMS, STUDY_ID, WINDOWS
 
 LOGIN_OK = {"errorCode": 0, **GATEWAY_INFO}
 
@@ -407,4 +410,82 @@ async def test_failed_record_step_is_swallowed() -> None:
     await client.async_room_favorite(STUDY_ID, 65, record_delay=0)
     await _drain()
 
+    assert client._pending_records == {}
+
+
+# --- hub identity ------------------------------------------------------------
+
+
+async def test_wrong_hub_is_refused_before_any_request() -> None:
+    client, session = make_client({LOGIN_ENDPOINT: [{"errorCode": 0, "hubId": "OTHER_HUB"}]})
+    client.expected_hub_id = HUB_ID
+
+    with pytest.raises(NormanBlindsWrongHubError) as err:
+        await client.async_set_window_position(15566, 37)
+    assert not isinstance(err.value, NormanBlindsAuthError)
+    # Not retried, and nothing but the login reached the hub.
+    assert session.endpoints() == [LOGIN_ENDPOINT]
+    assert client.gateway_info == {}
+
+
+async def test_expected_hub_is_accepted() -> None:
+    client, _ = make_client({})
+    client.expected_hub_id = HUB_ID
+
+    assert await client.async_get_room_info() == ROOMS
+
+
+async def test_hub_without_hub_id_is_accepted() -> None:
+    client, _ = make_client({LOGIN_ENDPOINT: [{"errorCode": 0}]})
+    client.expected_hub_id = HUB_ID
+
+    assert await client.async_get_room_info() == ROOMS
+
+
+@pytest.mark.parametrize(
+    ("info", "expected"),
+    [({"hubId": "MBAHUB_FAE224"}, "MBAHUB_FAE224"), ({"hubId": " x "}, "x"), ({"hubId": ""}, None), ({}, None)],
+)
+def test_hub_id_from(info: dict[str, Any], expected: str | None) -> None:
+    assert hub_id_from(info) == expected
+
+
+# --- rejected commands -------------------------------------------------------
+
+
+@pytest.mark.parametrize("reply", [{}, {"errorCode": 0}, {"errorCode": "0"}, "OK"])
+async def test_accepted_command(reply: Any) -> None:
+    client, _ = make_client({REMOTE_CONTROL_ENDPOINT: [reply]})
+
+    await client.async_set_window_position(15566, 37)
+
+
+@pytest.mark.parametrize("code", [-1, -5, "-7"])
+async def test_rejected_command_raises(code: Any) -> None:
+    client, session = make_client({REMOTE_CONTROL_ENDPOINT: [{"errorCode": code}]})
+
+    with pytest.raises(NormanBlindsCommandError):
+        await client.async_set_room_position(STUDY_ID, 50)
+    assert session.endpoints().count(REMOTE_CONTROL_ENDPOINT) == 1
+
+
+async def test_rejected_session_on_command_relogs_in_once() -> None:
+    client, session = make_client(
+        {REMOTE_CONTROL_ENDPOINT: [{"errorCode": -13}, {"errorCode": 0}]}
+    )
+
+    await client.async_set_room_preset(STUDY_ID, "view")
+    assert session.endpoints().count(LOGIN_ENDPOINT) == 2
+    assert session.endpoints().count(REMOTE_CONTROL_ENDPOINT) == 2
+
+    client, _ = make_client({REMOTE_CONTROL_ENDPOINT: [{"errorCode": -13}]})
+    with pytest.raises(NormanBlindsCommandError):
+        await client.async_set_room_preset(STUDY_ID, "view")
+
+
+async def test_rejected_favorite_schedules_no_record() -> None:
+    client, _ = make_client({REMOTE_CONTROL_ENDPOINT: [{"errorCode": -5}]})
+
+    with pytest.raises(NormanBlindsCommandError):
+        await client.async_room_favorite(STUDY_ID, 65, record_delay=0)
     assert client._pending_records == {}

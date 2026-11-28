@@ -21,7 +21,12 @@ from homeassistant.helpers.selector import (
 from aiohttp import ClientError
 import asyncio
 
-from .api import NormanBlindsApiClient, NormanBlindsApiError, NormanBlindsAuthError
+from .api import (
+    NormanBlindsApiClient,
+    NormanBlindsApiError,
+    NormanBlindsAuthError,
+    hub_id_from,
+)
 from .const import (
     ALLOWED_POSITIONS,
     CONF_FAVORITE_POSITION,
@@ -50,19 +55,28 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return NormanBlindsOptionsFlow()
 
-    async def _async_validate(self, host: str, password: str) -> str | None:
-        """Log in and fetch state; return an error key, or None on success."""
+    async def _async_validate(self, host: str, password: str) -> tuple[str | None, str | None]:
+        """Log in and fetch state.
+
+        Return (error key or None, the hub's hubId or None if it reports none).
+        """
 
         client = NormanBlindsApiClient(async_get_clientsession(self.hass), host, password)
         try:
             await client.async_get_combined_state()
         except NormanBlindsAuthError:
-            return "invalid_auth"
+            return "invalid_auth", None
         except (NormanBlindsApiError, ClientError, asyncio.TimeoutError):
-            return "cannot_connect"
+            return "cannot_connect", None
         except Exception:  # pylint: disable=broad-except
-            return "unknown"
-        return None
+            return "unknown", None
+        return None, hub_id_from(client.gateway_info)
+
+    @staticmethod
+    def _is_legacy(entry: ConfigEntry) -> bool:
+        """Return True for an entry still keyed by host rather than hubId."""
+
+        return entry.unique_id is None or entry.unique_id == entry.data.get(CONF_HOST)
 
     async def async_step_user(self, user_input: dict | None = None) -> ConfigFlowResult:
         """Handle the initial step."""
@@ -70,14 +84,17 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            # Simple validation: authenticate and fetch current state.
-            error = await self._async_validate(
+            # Entries made before v0.3.14 are keyed by host.
+            self._async_abort_entries_match({CONF_HOST: user_input[CONF_HOST]})
+            error, hub_id = await self._async_validate(
                 user_input[CONF_HOST], user_input.get(CONF_PASSWORD, DEFAULT_PASSWORD)
             )
             if error:
                 errors["base"] = error
             else:
-                await self.async_set_unique_id(user_input[CONF_HOST])
+                # Key the entry by the hub itself, so a new address is still the
+                # same hub. Fall back to the host for a hub that reports no hubId.
+                await self.async_set_unique_id(hub_id or user_input[CONF_HOST])
                 self._abort_if_unique_id_configured()
 
                 return self.async_create_entry(
@@ -105,10 +122,15 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            error = await self._async_validate(entry.data[CONF_HOST], user_input[CONF_PASSWORD])
+            error, hub_id = await self._async_validate(
+                entry.data[CONF_HOST], user_input[CONF_PASSWORD]
+            )
             if error:
                 errors["base"] = error
             else:
+                if hub_id is not None and not self._is_legacy(entry):
+                    await self.async_set_unique_id(hub_id)
+                    self._abort_if_unique_id_mismatch(reason="wrong_hub")
                 return self.async_update_reload_and_abort(entry, data_updates=user_input)
 
         return self.async_show_form(
@@ -122,6 +144,53 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 }
             ),
             description_placeholders={"host": entry.data[CONF_HOST]},
+            errors=errors,
+        )
+
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the hub's address or password; it must still be the same hub."""
+
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            error, hub_id = await self._async_validate(
+                user_input[CONF_HOST], user_input[CONF_PASSWORD]
+            )
+            if error:
+                errors["base"] = error
+            elif self._is_legacy(entry):
+                # Keyed by host so far: adopt the hubId, unless another entry
+                # already has this hub.
+                if hub_id is not None:
+                    await self.async_set_unique_id(hub_id)
+                    self._abort_if_unique_id_configured()
+                return self.async_update_reload_and_abort(
+                    entry,
+                    unique_id=hub_id if hub_id is not None else user_input[CONF_HOST],
+                    title=user_input[CONF_HOST],
+                    data_updates=user_input,
+                )
+            else:
+                await self.async_set_unique_id(hub_id)
+                self._abort_if_unique_id_mismatch(reason="wrong_hub")
+                return self.async_update_reload_and_abort(
+                    entry, title=user_input[CONF_HOST], data_updates=user_input
+                )
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                DATA_SCHEMA,
+                user_input
+                or {
+                    CONF_HOST: entry.data[CONF_HOST],
+                    CONF_PASSWORD: entry.data.get(CONF_PASSWORD, DEFAULT_PASSWORD),
+                },
+            ),
             errors=errors,
         )
 
