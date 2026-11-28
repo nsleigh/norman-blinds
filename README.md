@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://github.com/nsleigh/norman-blinds/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/nsleigh/norman-blinds?label=release&color=3b6fd6"></a>
   <a href="https://github.com/hacs/integration"><img alt="HACS" src="https://img.shields.io/badge/HACS-custom-orange"></a>
-  <a href="https://www.home-assistant.io/"><img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2026.1%2B-7e57c2"></a>
+  <a href="https://www.home-assistant.io/"><img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2026.8%2B-7e57c2"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/github/license/nsleigh/norman-blinds?color=4c9a52"></a>
   <a href="https://github.com/nsleigh/norman-blinds/releases"><img alt="downloads" src="https://img.shields.io/github/downloads/nsleigh/norman-blinds/total?label=downloads&color=3b6fd6"></a>
   <a href="https://github.com/nsleigh/norman-blinds/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/nsleigh/norman-blinds?style=flat&label=stars&color=c9a227"></a>
@@ -15,7 +15,7 @@ Reverse engineering the Norman Blinds hub protocol to create a Home Assistant in
 
 If you stumble across this and want help setting it up raise an issue.
 
-All the HA code for this was generated with AI (codex), it works but might not be best practice.
+All the HA code for this was generated with AI (Codex and Claude), it works but might not be best practice.
 
 Also see https://github.com/Herbertmt978/Norman-HA-Integration for an alternative version that support Gen1 and Gen2 hubs.
 
@@ -29,7 +29,7 @@ Also see https://github.com/Herbertmt978/Norman-HA-Integration for an alternativ
 4. Search for **Norman Blinds** in HACS, download it, then restart Home Assistant.
 5. Go to **Settings → Devices & services → Add integration** and search for **Norman Blinds**.
 
-Requires Home Assistant 2026.1.0 or later.
+Requires Home Assistant 2026.8.0 or later.
 
 ### Manual
 
