@@ -19,7 +19,7 @@ uv venv --python 3.14 .venv && uv pip install --python .venv -r requirements_tes
 
 ## Norman hub API
 
-The hub's undocumented HTTP API is fully documented in README.md, including request/response payloads for `GatewayLogin`, `GatewayLogout`, `AdminLogin`/`AdminLogout`, `RemoteControl` (window/room/preset commands), `getRoomInfo`, and `getWindowInfo`. Read it before touching `api.py` — it's the closest thing to a spec this integration has.
+The hub's undocumented HTTP API is fully documented in API.md: request/response payloads for every endpoint (`GatewayLogin`, `GatewayLogout`, `AdminLogin`/`AdminLogout`, `RemoteControl` window/room/preset commands, `getRoomInfo`, `getWindowInfo` and more), plus positions, room styles, error codes and hub quirks. Read it before touching `api.py` — it's the closest thing to a spec this integration has. README.md only links to it.
 
 Key quirks of the hub API that shape the code:
 - Auth is cookie-session based via `GatewayLogin` with a fixed password (`123456789` unless changed) — not a real credential.
