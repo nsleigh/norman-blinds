@@ -1,0 +1,410 @@
+"""Tests for the hub API client (login, retries, payloads, Favorite)."""
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+from aiohttp import ClientConnectionError, ClientResponseError
+
+from custom_components.norman_blinds.api import (
+    NormanBlindsApiClient,
+    NormanBlindsApiError,
+    NormanBlindsAuthError,
+    NormanBlindsGatewayBusyError,
+)
+from custom_components.norman_blinds.const import (
+    LOGIN_ATTEMPTS,
+    LOGIN_ENDPOINT,
+    REMOTE_CONTROL_ENDPOINT,
+    ROOM_INFO_ENDPOINT,
+    WINDOW_INFO_ENDPOINT,
+)
+
+from .conftest import GATEWAY_INFO, ROOMS, STUDY_ID, WINDOWS
+
+LOGIN_OK = {"errorCode": 0, **GATEWAY_INFO}
+
+
+class FakeResponse:
+    """The parts of aiohttp.ClientResponse the client uses."""
+
+    def __init__(self, status: int = 200, body: Any = None) -> None:
+        self.status = status
+        self._body = body
+        self.headers: dict[str, str] = {}
+        self.cookies: dict[str, str] = {}
+
+    async def __aenter__(self) -> FakeResponse:
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        return None
+
+    async def text(self) -> str:
+        return str(self._body)
+
+    async def json(self, content_type: str | None = None) -> Any:
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+    def raise_for_status(self) -> None:
+        if self.status >= 400:
+            raise ClientResponseError(MagicMock(), (), status=self.status)
+
+
+class FakeSession:
+    """Answers each endpoint from its own queue; the last answer repeats."""
+
+    def __init__(self, responses: dict[str, list[Any]]) -> None:
+        self._responses = responses
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def post(self, url: str, json: dict[str, Any], timeout: Any = None) -> FakeResponse:
+        endpoint = "/" + url.split("/", 3)[3]
+        self.calls.append((endpoint, json))
+        queue = self._responses[endpoint]
+        answer = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(answer, BaseException):
+            raise answer
+        if isinstance(answer, FakeResponse):
+            return answer
+        return FakeResponse(200, answer)
+
+    def endpoints(self) -> list[str]:
+        return [endpoint for endpoint, _ in self.calls]
+
+    def payloads(self, endpoint: str) -> list[dict[str, Any]]:
+        return [payload for called, payload in self.calls if called == endpoint]
+
+
+def make_client(responses: dict[str, list[Any]]) -> tuple[NormanBlindsApiClient, FakeSession]:
+    responses.setdefault(LOGIN_ENDPOINT, [LOGIN_OK])
+    responses.setdefault(ROOM_INFO_ENDPOINT, [{"totalRooms": 2, "rooms": ROOMS}])
+    responses.setdefault(WINDOW_INFO_ENDPOINT, [{"totalWindow": 3, "windows": WINDOWS}])
+    responses.setdefault(REMOTE_CONTROL_ENDPOINT, [{"errorCode": 0}])
+    session = FakeSession(responses)
+    return NormanBlindsApiClient(session, "192.168.1.50", "secret"), session  # type: ignore[arg-type]
+
+
+@pytest.fixture(autouse=True)
+def no_login_retry_delay():
+    with patch("custom_components.norman_blinds.api.LOGIN_RETRY_DELAY", 0):
+        yield
+
+
+# --- login and session handling -------------------------------------------------
+
+
+async def test_login_once_and_store_gateway_info() -> None:
+    client, session = make_client({})
+
+    await client.async_get_room_info()
+    await client.async_get_window_info()
+
+    assert session.endpoints().count(LOGIN_ENDPOINT) == 1
+    assert session.payloads(LOGIN_ENDPOINT)[0]["password"] == "secret"
+    assert client.gateway_info == GATEWAY_INFO
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("192.168.1.50", "http://192.168.1.50"),
+        ("192.168.1.50/", "http://192.168.1.50"),
+        ("https://hub.local", "https://hub.local"),
+    ],
+)
+def test_base_url(host: str, expected: str) -> None:
+    assert NormanBlindsApiClient(MagicMock(), host, "x").base_url == expected
+
+
+async def test_http_401_relogs_in_and_retries() -> None:
+    rooms = {"rooms": ROOMS}
+    client, session = make_client({ROOM_INFO_ENDPOINT: [FakeResponse(401), rooms]})
+
+    assert await client.async_get_room_info() == ROOMS
+    assert session.endpoints() == [
+        LOGIN_ENDPOINT,
+        ROOM_INFO_ENDPOINT,
+        LOGIN_ENDPOINT,
+        ROOM_INFO_ENDPOINT,
+    ]
+
+
+async def test_http_401_twice_is_auth_error() -> None:
+    client, _ = make_client({ROOM_INFO_ENDPOINT: [FakeResponse(401)]})
+
+    with pytest.raises(NormanBlindsAuthError):
+        await client.async_get_room_info()
+
+
+async def test_error_minus_2_relogs_in_and_retries() -> None:
+    client, session = make_client({ROOM_INFO_ENDPOINT: [{"error": -2}, {"rooms": ROOMS}]})
+
+    assert await client.async_get_room_info() == ROOMS
+    assert session.endpoints().count(LOGIN_ENDPOINT) == 2
+
+
+async def test_error_minus_2_twice_is_api_error_not_auth_error() -> None:
+    client, _ = make_client({ROOM_INFO_ENDPOINT: [{"error": -2}]})
+
+    with pytest.raises(NormanBlindsApiError) as err:
+        await client.async_get_room_info()
+    assert not isinstance(err.value, NormanBlindsAuthError)
+
+
+async def test_other_gateway_error_is_not_retried() -> None:
+    client, session = make_client({ROOM_INFO_ENDPOINT: [{"error": -5}]})
+
+    with pytest.raises(NormanBlindsApiError):
+        await client.async_get_room_info()
+    assert session.endpoints().count(ROOM_INFO_ENDPOINT) == 1
+
+
+async def test_malformed_payload_relogs_in_once() -> None:
+    client, session = make_client({WINDOW_INFO_ENDPOINT: [{"oops": 1}, {"windows": WINDOWS}]})
+
+    assert await client.async_get_window_info() == WINDOWS
+    assert session.endpoints().count(LOGIN_ENDPOINT) == 2
+
+    client, _ = make_client({WINDOW_INFO_ENDPOINT: [{"oops": 1}]})
+    with pytest.raises(NormanBlindsApiError):
+        await client.async_get_window_info()
+
+
+# --- transient login failures (the hub's scheduled jobs) ------------------------
+
+
+@pytest.mark.parametrize(
+    "transient",
+    [
+        FakeResponse(500),
+        FakeResponse(503),
+        {"errorCode": -15},
+        {"errorCode": "-12"},
+        ClientConnectionError(),
+        asyncio.TimeoutError(),
+    ],
+    ids=["http500", "http503", "errorCode-15", "errorCode-12-str", "connection", "timeout"],
+)
+async def test_transient_login_failure_is_retried(transient: Any) -> None:
+    client, session = make_client({LOGIN_ENDPOINT: [transient, LOGIN_OK]})
+
+    assert await client.async_get_room_info() == ROOMS
+    assert session.endpoints().count(LOGIN_ENDPOINT) == 2
+
+
+@pytest.mark.parametrize(
+    ("transient", "expected"),
+    [
+        (FakeResponse(500), ClientResponseError),
+        ({"errorCode": -15}, NormanBlindsGatewayBusyError),
+    ],
+    ids=["http500", "errorCode-15"],
+)
+async def test_persistent_transient_login_failure_is_never_auth_error(
+    transient: Any, expected: type[Exception]
+) -> None:
+    client, session = make_client({LOGIN_ENDPOINT: [transient]})
+
+    with pytest.raises(expected) as err:
+        await client.async_get_room_info()
+    assert not isinstance(err.value, NormanBlindsAuthError)
+    assert session.endpoints().count(LOGIN_ENDPOINT) == LOGIN_ATTEMPTS
+
+
+@pytest.mark.parametrize(
+    "rejected",
+    [FakeResponse(401), FakeResponse(403), {"errorCode": -13}, {"errorCode": "-13"}],
+    ids=["http401", "http403", "errorCode-13", "errorCode-13-str"],
+)
+async def test_rejected_login_is_auth_error_without_retry(rejected: Any) -> None:
+    client, session = make_client({LOGIN_ENDPOINT: [rejected]})
+
+    with pytest.raises(NormanBlindsAuthError):
+        await client.async_get_room_info()
+    assert session.endpoints() == [LOGIN_ENDPOINT]
+
+
+async def test_http_4xx_login_is_not_retried() -> None:
+    client, session = make_client({LOGIN_ENDPOINT: [FakeResponse(404)]})
+
+    with pytest.raises(ClientResponseError):
+        await client.async_get_room_info()
+    assert session.endpoints() == [LOGIN_ENDPOINT]
+
+
+# --- combined state -------------------------------------------------------------
+
+
+async def test_combined_state_merges_windows_with_rooms() -> None:
+    orphan = {"Id": 99, "Name": "Orphan", "RId": 1, "position": 0}
+    client, _ = make_client({WINDOW_INFO_ENDPOINT: [{"windows": [*WINDOWS, orphan]}]})
+
+    state = await client.async_get_combined_state()
+
+    assert state["rooms"] == ROOMS
+    by_id = {item["window"]["Id"]: item for item in state["windows"]}
+    assert by_id[15566]["room"]["Id"] == STUDY_ID
+    assert by_id[15566]["suggested_area"] == "Study"
+    assert by_id[20001]["suggested_area"] == "Living Room"
+    assert by_id[99]["room"] is None
+    assert by_id[99]["suggested_area"] is None
+
+
+async def test_combined_state_matches_room_by_rid_only() -> None:
+    window = {"Id": 1, "RId": STUDY_ID, "position": 0}
+    client, _ = make_client({WINDOW_INFO_ENDPOINT: [{"windows": [window]}]})
+
+    state = await client.async_get_combined_state()
+
+    assert state["windows"][0]["suggested_area"] == "Study"
+
+
+# --- commands ---------------------------------------------------------------
+
+
+async def test_window_position_payload() -> None:
+    client, session = make_client({})
+
+    await client.async_set_window_position(15566, 37)
+
+    assert session.payloads(REMOTE_CONTROL_ENDPOINT) == [
+        {"type": "window", "id": 15566, "action": 37, "model": 1}
+    ]
+
+
+async def test_room_position_payload_uses_lid_3() -> None:
+    client, session = make_client({})
+
+    await client.async_set_room_position(STUDY_ID, 50)
+
+    assert session.payloads(REMOTE_CONTROL_ENDPOINT) == [
+        {"type": "level", "Lid": 3, "id": STUDY_ID, "action": 50, "model": 1}
+    ]
+
+
+@pytest.mark.parametrize("position", [-1, 1, 49, 101])
+async def test_unsupported_positions_are_rejected(position: int) -> None:
+    client, session = make_client({})
+
+    with pytest.raises(NormanBlindsApiError):
+        await client.async_set_window_position(15566, position)
+    with pytest.raises(NormanBlindsApiError):
+        await client.async_set_room_position(STUDY_ID, position)
+    with pytest.raises(NormanBlindsApiError):
+        await client.async_room_favorite(STUDY_ID, position)
+    assert session.calls == []
+
+
+@pytest.mark.parametrize(
+    ("preset", "command"),
+    [("view", "fullopen"), ("privacy", "fullclose"), ("favorite", "Favorite"), ("VIEW", "fullopen")],
+)
+async def test_room_preset_payload(preset: str, command: str) -> None:
+    client, session = make_client({})
+
+    await client.async_set_room_preset(STUDY_ID, preset)
+
+    assert session.payloads(REMOTE_CONTROL_ENDPOINT) == [
+        {"type": command, "action": 2, "id": STUDY_ID}
+    ]
+
+
+async def test_unknown_preset_is_rejected() -> None:
+    client, session = make_client({})
+
+    with pytest.raises(NormanBlindsApiError):
+        await client.async_set_room_preset(STUDY_ID, "party")
+    assert session.calls == []
+
+
+# --- Favorite: the hub's Favorite, then record the position ---------------------
+
+
+async def _drain() -> None:
+    """Let pending record tasks run to completion."""
+
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def test_favorite_sends_favorite_then_records_position() -> None:
+    client, session = make_client({})
+
+    await client.async_room_favorite(STUDY_ID, 65, record_delay=0)
+    assert session.payloads(REMOTE_CONTROL_ENDPOINT) == [
+        {"type": "Favorite", "action": 2, "id": STUDY_ID}
+    ]
+
+    await _drain()
+    assert session.payloads(REMOTE_CONTROL_ENDPOINT)[1] == {
+        "type": "level",
+        "Lid": 3,
+        "id": STUDY_ID,
+        "action": 65,
+        "model": 1,
+    }
+    assert client._pending_records == {}
+
+
+@pytest.mark.parametrize(
+    "follow_up",
+    [
+        lambda client: client.async_set_room_position(STUDY_ID, 100),
+        lambda client: client.async_set_room_preset(STUDY_ID, "privacy"),
+        lambda client: client.async_set_window_position(15566, 0),
+    ],
+    ids=["room-position", "room-preset", "window-position"],
+)
+async def test_later_command_cancels_favorite_record(follow_up: Any) -> None:
+    client, session = make_client({})
+
+    await client.async_room_favorite(STUDY_ID, 65, record_delay=60)
+    task = client._pending_records[str(STUDY_ID)]
+    await follow_up(client)
+    await _drain()
+
+    assert task.cancelled()
+    assert client._pending_records == {}
+    actions = [p.get("action") for p in session.payloads(REMOTE_CONTROL_ENDPOINT)]
+    assert 65 not in actions
+
+
+async def test_command_to_another_room_keeps_favorite_record() -> None:
+    client, _ = make_client({})
+
+    await client.async_room_favorite(STUDY_ID, 65, record_delay=60)
+    await client.async_set_room_position(6385, 100)
+
+    task = client._pending_records[str(STUDY_ID)]
+    assert not task.done()
+    client.async_cancel_pending()
+    await _drain()
+    assert task.cancelled()
+
+
+async def test_second_favorite_replaces_first_record() -> None:
+    client, _ = make_client({})
+
+    await client.async_room_favorite(STUDY_ID, 65, record_delay=60)
+    first = client._pending_records[str(STUDY_ID)]
+    await client.async_room_favorite(STUDY_ID, 50, record_delay=60)
+    await _drain()
+
+    assert first.cancelled()
+    assert client._pending_records[str(STUDY_ID)] is not first
+    client.async_cancel_pending()
+    await _drain()
+
+
+async def test_failed_record_step_is_swallowed() -> None:
+    client, _ = make_client({REMOTE_CONTROL_ENDPOINT: [{"errorCode": 0}, {"error": -5}]})
+
+    await client.async_room_favorite(STUDY_ID, 65, record_delay=0)
+    await _drain()
+
+    assert client._pending_records == {}

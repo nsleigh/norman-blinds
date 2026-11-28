@@ -1,0 +1,316 @@
+"""Tests for setup, unload and the cover, sensor and button entities."""
+from __future__ import annotations
+
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_CLOSED, STATE_OPEN, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.norman_blinds import async_remove_config_entry_device
+from custom_components.norman_blinds.const import CONF_FAVORITE_POSITION, DOMAIN
+
+from .conftest import LIVING_ID, ROOMS, STUDY_ID, WINDOWS, combined_state
+
+# Blind entity ids follow the names the integration builds ("<room> - <blind>").
+# Room covers and buttons sit on the hub device, so HA prefixes the hub's name.
+HUB = "normanhub_abcdef"
+STUDY_BLIND = "cover.study_id_3cce"
+STUDY_ROOM = f"cover.{HUB}_study"
+LIVING_ROOM = f"cover.{HUB}_living_room"
+BAY_BLIND = "cover.living_room_bay"
+
+
+async def setup_integration(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def cover_service(hass: HomeAssistant, service: str, entity_id: str, **data: Any) -> None:
+    await hass.services.async_call(
+        "cover", service, {"entity_id": entity_id, **data}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+
+# --- setup and unload -------------------------------------------------------
+
+
+async def test_setup_and_unload(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    assert config_entry.state is ConfigEntryState.LOADED
+
+    api = hass.data[DOMAIN][config_entry.entry_id]["api"]
+    api.async_cancel_pending = MagicMock()
+
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    assert config_entry.state is ConfigEntryState.NOT_LOADED
+    api.async_cancel_pending.assert_called_once()
+    assert config_entry.entry_id not in hass.data[DOMAIN]
+
+
+async def test_setup_retries_when_hub_unreachable(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    mock_api.async_get_combined_state.side_effect = TimeoutError()
+    config_entry.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(config_entry.entry_id)
+
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_entities_created(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+
+    covers = sorted(hass.states.async_entity_ids("cover"))
+    assert covers == sorted(
+        [STUDY_ROOM, LIVING_ROOM, STUDY_BLIND, "cover.study_id_3ccf", BAY_BLIND]
+    )
+    # Three presets per room.
+    assert len(hass.states.async_entity_ids("button")) == 3 * len(ROOMS)
+
+
+async def test_new_blind_added_without_restart(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    new_blind = {"Id": 30000, "Name": "New", "RId": LIVING_ID, "position": 50, "battery": "70"}
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(
+        windows=[*WINDOWS, new_blind]
+    )
+
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert hass.states.get("cover.living_room_new") is not None
+    assert hass.states.get("sensor.living_room_new_battery") is not None
+
+
+# --- covers -----------------------------------------------------------------
+
+
+async def test_blind_state_is_inverted_from_hub(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+
+    # Hub 37 (0 = open) -> HA 63% open.
+    study = hass.states.get(STUDY_BLIND)
+    assert study.state == STATE_OPEN
+    assert study.attributes["current_position"] == 63
+
+    closed = hass.states.get("cover.study_id_3ccf")
+    assert closed.state == STATE_CLOSED
+    assert closed.attributes["current_position"] == 0
+
+    assert hass.states.get(BAY_BLIND).attributes["current_position"] == 100
+
+
+async def test_room_cover_averages_its_blinds(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+
+    # Study: 63% and 0% open -> 31%.
+    assert hass.states.get(STUDY_ROOM).attributes["current_position"] == 31
+    assert hass.states.get(LIVING_ROOM).attributes["current_position"] == 100
+
+
+@pytest.mark.parametrize(
+    ("ha_position", "hub_position"),
+    [
+        (100, 0),
+        (0, 100),
+        (50, 50),
+        (63, 37),
+        (70, 25),  # hub 30: 25 is nearer than 37
+        (44, 50),  # hub 56: 50 is nearer than 65
+        (95, 0),  # hub 5: 0 is nearer than 12
+    ],
+)
+async def test_set_position_snaps_to_hub_steps(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    ha_position: int,
+    hub_position: int,
+) -> None:
+    await setup_integration(hass, config_entry)
+
+    await cover_service(hass, "set_cover_position", STUDY_BLIND, position=ha_position)
+    mock_api.async_set_window_position.assert_awaited_once_with(15566, hub_position)
+
+    await cover_service(hass, "set_cover_position", STUDY_ROOM, position=ha_position)
+    mock_api.async_set_room_position.assert_awaited_once_with(STUDY_ID, hub_position)
+
+
+@pytest.mark.parametrize(
+    ("service", "hub_position", "ha_position"),
+    [("open_cover", 37, 63), ("close_cover", 100, 0)],
+)
+async def test_open_close(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    service: str,
+    hub_position: int,
+    ha_position: int,
+) -> None:
+    await setup_integration(hass, config_entry)
+    # Stop the follow-up poll overwriting the optimistic state.
+    mock_api.async_get_combined_state.side_effect = None
+    mock_api.async_get_combined_state.return_value = combined_state()
+
+    await cover_service(hass, service, BAY_BLIND)
+    mock_api.async_set_window_position.assert_awaited_once_with(20001, hub_position)
+
+    await cover_service(hass, service, LIVING_ROOM)
+    mock_api.async_set_room_position.assert_awaited_once_with(LIVING_ID, hub_position)
+
+
+async def test_command_updates_state_then_polls(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    polls = mock_api.async_get_combined_state.await_count
+    moved = [dict(w) for w in WINDOWS]
+    moved[2]["position"] = 100
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(windows=moved)
+
+    await cover_service(hass, "close_cover", BAY_BLIND)
+
+    assert mock_api.async_get_combined_state.await_count == polls + 1
+    assert hass.states.get(BAY_BLIND).state == STATE_CLOSED
+
+
+async def test_blind_missing_from_poll_goes_unavailable(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(windows=WINDOWS[:2])
+
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert hass.states.get(BAY_BLIND).state == "unavailable"
+    assert hass.states.get(STUDY_BLIND).state == STATE_OPEN
+
+
+# --- sensors ----------------------------------------------------------------
+
+
+async def test_sensors(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+
+    assert hass.states.get("sensor.study_id_3cce_battery").state == "100"
+    assert hass.states.get("sensor.study_id_3cce_temperature").state == "21"
+    # 65535 means the blind has no solar reading.
+    assert hass.states.get("sensor.study_id_3cce_solar").state == STATE_UNKNOWN
+    assert hass.states.get("sensor.study_id_3ccf_solar").state == "120"
+
+
+async def test_sensor_skipped_when_field_missing(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    ent_reg = er.async_get(hass)
+    unique_ids = {e.unique_id for e in er.async_entries_for_config_entry(ent_reg, config_entry.entry_id)}
+    # 15566 reports Rssi, 15567 doesn't.
+    assert "15566_Rssi" in unique_ids
+    assert "15567_Rssi" not in unique_ids
+
+
+# --- buttons ----------------------------------------------------------------
+
+
+async def press(hass: HomeAssistant, entity_id: str) -> None:
+    await hass.services.async_call("button", "press", {"entity_id": entity_id}, blocking=True)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("preset", ["view", "privacy"])
+async def test_view_privacy_buttons(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock, preset: str
+) -> None:
+    await setup_integration(hass, config_entry)
+    polls = mock_api.async_get_combined_state.await_count
+
+    await press(hass, f"button.{HUB}_study_{preset}")
+
+    mock_api.async_set_room_preset.assert_awaited_once_with(STUDY_ID, preset)
+    mock_api.async_room_favorite.assert_not_awaited()
+    assert mock_api.async_get_combined_state.await_count == polls + 1
+
+
+async def test_favorite_button_uses_default_position(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+
+    await press(hass, f"button.{HUB}_study_favorite")
+
+    mock_api.async_room_favorite.assert_awaited_once_with(STUDY_ID, 65)
+    mock_api.async_set_room_preset.assert_not_awaited()
+
+
+async def test_favorite_button_uses_option(
+    hass: HomeAssistant, mock_api: MagicMock
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="hub",
+        data={"host": "hub", "password": "x"},
+        options={CONF_FAVORITE_POSITION: 50},
+    )
+    await setup_integration(hass, entry)
+
+    await press(hass, f"button.{HUB}_living_room_favorite")
+
+    mock_api.async_room_favorite.assert_awaited_once_with(LIVING_ID, 50)
+
+
+async def test_buttons_from_windows_when_no_rooms(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    mock_api.async_get_combined_state.side_effect = lambda: {
+        **combined_state(),
+        "rooms": [],
+    }
+    await setup_integration(hass, config_entry)
+
+    assert len(hass.states.async_entity_ids("button")) == 3 * len(ROOMS)
+    assert hass.states.get(f"button.{HUB}_study_view").state != "unavailable"
+
+
+# --- device removal ---------------------------------------------------------
+
+
+async def test_only_stale_devices_can_be_removed(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    dev_reg = dr.async_get(hass)
+
+    live = dev_reg.async_get_device_by_identifier((DOMAIN, "window_15566"), config_entry.entry_id)
+    hub = dev_reg.async_get_device_by_identifier((DOMAIN, "hub"), config_entry.entry_id)
+    stale = dev_reg.async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers={(DOMAIN, "window_99999")}
+    )
+
+    assert not await async_remove_config_entry_device(hass, config_entry, live)
+    assert not await async_remove_config_entry_device(hass, config_entry, hub)
+    assert await async_remove_config_entry_device(hass, config_entry, stale)

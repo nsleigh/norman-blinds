@@ -6,7 +6,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Home Assistant custom integration (`custom_components/norman_blinds`) for Norman Blinds/Shutters hubs, built by reverse-engineering the hub's local HTTP API (there is no official API). It talks directly to the hub over the local network (`local_polling` IoT class) — no cloud dependency.
 
-There is no test suite, linter config, or build step in this repo. It's installed into a Home Assistant instance (manually or eventually via HACS) rather than run/tested standalone. Validate changes by reading the code carefully and cross-checking against the API shapes documented in README.md; there's no `pytest`/`tox` to run.
+There is no linter config or build step. It's installed into Home Assistant via HACS (or manually).
+
+Tests live in `tests/` and run under `pytest-homeassistant-custom-component`, pinned in `requirements_test.txt` (it pins the Home Assistant version too; HA needs Python 3.14+). CI runs them on every push to main and every PR (`.github/workflows/tests.yml`). Locally:
+
+```bash
+uv venv --python 3.14 .venv && uv pip install --python .venv -r requirements_test.txt
+.venv/bin/pytest -q
+```
+
+`tests/test_api.py` drives `NormanBlindsApiClient` with a fake aiohttp session (login retries, 401 / `{"error": -2}` handling, payloads, Favorite record/cancel). The other tests set the integration up in a test HA with the client's hub calls patched (`mock_api` in `tests/conftest.py`), using payload shapes from API.md. Add a test when you change hub-facing behaviour. The tests can't tell you how the real hub responds; check that against API.md.
 
 ## Norman hub API
 
@@ -15,7 +24,7 @@ The hub's undocumented HTTP API is fully documented in README.md, including requ
 Key quirks of the hub API that shape the code:
 - Auth is cookie-session based via `GatewayLogin` with a fixed password (`123456789` unless changed) — not a real credential.
 - The hub sometimes returns HTTP 401 on session expiry, but other times returns HTTP 200 with `{"error": -2}` in the body instead. `api.py`'s `_request` handles both by forcing re-login and retrying once.
-- During its scheduled jobs the hub may answer `GatewayLogin` with HTTP 500, or with HTTP 200 and `{"errorCode": -15}`. Both are transient: login retries them (`TRANSIENT_LOGIN_ERROR_CODES` in const.py) and they must never surface as `NormanBlindsAuthError`, which would stop polling and force a reauth.
+- During its scheduled jobs the hub may answer `GatewayLogin` with HTTP 500, or with HTTP 200 and `{"errorCode": -15}`. Both are transient: login retries them and they must never surface as `NormanBlindsAuthError`, which would stop polling and force a reauth. Only the errorCodes in `AUTH_LOGIN_ERROR_CODES` (const.py, currently `-13`) count as a rejected login; every other nonzero code is treated as the hub being busy.
 - Blind/room position values are inverted and quantized: the wire protocol's `position`/`action` is 0 (open) to 100 (closed) in fixed steps (`ALLOWED_POSITIONS` in const.py: 100, 81, 65, 50, 37, 25, 12, 0). Home Assistant's `CoverEntity` convention is the opposite (0 = closed, 100 = open), so the entity layer converts and snaps to the nearest allowed step (`_normalize_position` in cover.py).
 - Room-level "preset" commands (`view`/`privacy`/`favorite`) map to distinct wire command types (`fullopen`/`fullclose`/`Favorite`) — see `ROOM_PRESETS` in const.py — and are separate from plain position commands (`type: "level"` for rooms, `type: "window"` for individual blinds).
 
