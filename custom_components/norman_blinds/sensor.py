@@ -12,12 +12,14 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS, UnitOfTemperature
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, SOLAR_NO_READING
 from .coordinator import NormanBlindsDataUpdateCoordinator
+from .devices import window_device_info
 
 
 async def async_setup_entry(
@@ -129,12 +131,7 @@ def create_window_sensors(
     device_name = f"{room_name} - {window_name}" if room_name else window_name
     identifiers = {(DOMAIN, f"window_{window_id}")} if window_id is not None else {(DOMAIN, device_name)}
 
-    device_info = {
-        "identifiers": identifiers,
-        "name": device_name,
-        "manufacturer": "Norman",
-        "via_device": (DOMAIN, "hub"),
-    }
+    device_info = window_device_info(identifiers, device_name, coordinator.hub_device_id)
 
     sensors: list[SensorEntity] = []
     for desc in WINDOW_SENSORS:
@@ -163,7 +160,7 @@ class NormanWindowSensor(CoordinatorEntity[NormanBlindsDataUpdateCoordinator], S
         self,
         coordinator: NormanBlindsDataUpdateCoordinator,
         window_id: Any,
-        device_info: dict[str, Any],
+        device_info: DeviceInfo,
         room_name: str | None,
         window_name: str,
         description: SensorEntityDescription,
@@ -181,7 +178,7 @@ class NormanWindowSensor(CoordinatorEntity[NormanBlindsDataUpdateCoordinator], S
         self._attr_entity_category = description.entity_category
 
     @property
-    def device_info(self) -> dict[str, Any]:
+    def device_info(self) -> DeviceInfo:
         """Return device info for this window."""
 
         return self._device_info

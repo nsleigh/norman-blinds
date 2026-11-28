@@ -16,7 +16,22 @@ def room_identifier(room_id: Any, room_name: str | None) -> tuple[str, str]:
     return (DOMAIN, f"room_{room_id if room_id is not None else room_name}")
 
 
-def room_device_info(room_id: Any, room_name: str | None) -> DeviceInfo:
+def window_device_info(
+    identifiers: set[tuple[str, str]], name: str, hub_device_id: str | None
+) -> DeviceInfo:
+    """Return device info for a blind, linked to the hub."""
+
+    return DeviceInfo(
+        identifiers=identifiers,
+        name=name,
+        manufacturer="Norman",
+        via_device_id=hub_device_id,
+    )
+
+
+def room_device_info(
+    room_id: Any, room_name: str | None, hub_device_id: str | None
+) -> DeviceInfo:
     """Return device info for a room, linked to the hub.
 
     Room covers and preset buttons live on their room's device rather than the
@@ -33,7 +48,7 @@ def room_device_info(room_id: Any, room_name: str | None) -> DeviceInfo:
         name=name,
         manufacturer="Norman",
         model="Room",
-        via_device=HUB_IDENTIFIER,
+        via_device_id=hub_device_id,
     )
 
 

@@ -116,6 +116,10 @@ async def test_room_entities_on_room_device(
     )
     assert room.name == "Study"
     assert room.via_device_id == hub.id
+    blind = dev_reg.async_get_device_by_identifier(
+        (DOMAIN, "window_15566"), config_entry.entry_id
+    )
+    assert blind.via_device_id == hub.id
 
     for entity_id in (STUDY_ROOM, "button.study_view", "button.study_favorite"):
         assert ent_reg.async_get(entity_id).device_id == room.id

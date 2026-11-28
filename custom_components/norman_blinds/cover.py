@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import ALLOWED_POSITIONS, DEFAULT_REFRESH_DELAY, DOMAIN, LOGGER
 from .coordinator import NormanBlindsDataUpdateCoordinator
-from .devices import room_device_info
+from .devices import room_device_info, window_device_info
 
 
 async def async_setup_entry(
@@ -92,7 +92,9 @@ class NormanBlindsRoomCover(CoordinatorEntity[NormanBlindsDataUpdateCoordinator]
         self._attr_unique_id = (
             f"room_{self._room_id}" if self._room_id is not None else f"room_{self._attr_name}"
         )
-        self._device_info = room_device_info(self._room_id, room_name)
+        self._device_info = room_device_info(
+            self._room_id, room_name, coordinator.hub_device_id
+        )
         self._update_from_state()
         self._attr_available = self._room_id is not None
 
@@ -251,12 +253,13 @@ class NormanBlindsCover(CoordinatorEntity[NormanBlindsDataUpdateCoordinator], Co
         if suggested_area:
             self._attr_suggested_area = suggested_area
         device_name = self._attr_name if self._room_name else (self._window_name or "Norman Blind")
-        self._device_info = {
-            "identifiers": {(DOMAIN, f"window_{self._window_id}")} if self._window_id is not None else {(DOMAIN, f"window_{self._attr_name}")},
-            "name": device_name,
-            "manufacturer": "Norman",
-            "via_device": (DOMAIN, "hub"),
-        }
+        self._device_info = window_device_info(
+            {(DOMAIN, f"window_{self._window_id}")}
+            if self._window_id is not None
+            else {(DOMAIN, f"window_{self._attr_name}")},
+            device_name,
+            coordinator.hub_device_id,
+        )
 
         self._attr_current_cover_position: int | None = None
         self._attr_is_closed: bool | None = None
@@ -264,8 +267,8 @@ class NormanBlindsCover(CoordinatorEntity[NormanBlindsDataUpdateCoordinator], Co
         self._attr_available = self._window_id is not None
 
     @property
-    def device_info(self) -> dict[str, Any]:
-        """Return device info for the hub."""
+    def device_info(self) -> DeviceInfo:
+        """Return device info for the blind."""
 
         return self._device_info
 

@@ -17,6 +17,8 @@ class NormanBlindsDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def __init__(self, hass: HomeAssistant, api: NormanBlindsApiClient) -> None:
         self.api = api
         self._consecutive_failures = 0
+        # Device registry id of the hub, set at setup; devices link to it.
+        self.hub_device_id: str | None = None
         super().__init__(
             hass,
             LOGGER,

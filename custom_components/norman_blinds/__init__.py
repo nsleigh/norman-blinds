@@ -31,15 +31,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
 
     # No entity lives on the hub device, but room and blind devices link to it
-    # (via_device), so register it here.
+    # (via_device_id), so register it here.
     gateway = coordinator.data.get("gateway") or {}
-    dr.async_get(hass).async_get_or_create(
+    hub = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={HUB_IDENTIFIER},
         name=gateway.get("hubName") or "Norman Gateway",
         manufacturer="Norman",
         sw_version=gateway.get("swVer"),
     )
+    coordinator.hub_device_id = hub.id
 
     hass.data[DOMAIN][entry.entry_id] = {
         "api": api,

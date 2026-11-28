@@ -127,7 +127,9 @@ class NormanBlindsRoomPresetButton(
         suffix = description.key
         base_id = self._room_id if self._room_id is not None else self._room_name
         self._attr_unique_id = f"room_{base_id}_preset_{suffix}"
-        self._attr_device_info = room_device_info(self._room_id, room_name)
+        self._attr_device_info = room_device_info(
+            self._room_id, room_name, coordinator.hub_device_id
+        )
 
     @property
     def available(self) -> bool:
