@@ -462,6 +462,10 @@ The reference client uses `getRoomInfo.Style` to decide how positions map to ope
 
 On this hub, the Study is `Style 13` and the Living Room is `Style 1`.
 
+**[observed]** `Style` doesn't reliably describe the covering: the Study (`13`) and the Living Room (`1`) have the same tilt shutters, and both behave as tilt-open (see [Positions](#positions)).
+
+This integration shows covers in tilt rooms as tilt in HA rather than position: tilt is `100 - position`, open is tilt `63` (`37`), and tilt `0` and `100` are both closed. Which rooms are tilt is an option, which defaults to the tilt-open styles above. Close sends `0` for Styles 2 and 3, and `100` otherwise.
+
 ---
 
 ## Error codes and failure modes

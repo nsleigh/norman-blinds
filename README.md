@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://github.com/nsleigh/norman-blinds/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/nsleigh/norman-blinds?label=release&color=3b6fd6"></a>
   <a href="https://github.com/hacs/integration"><img alt="HACS" src="https://img.shields.io/badge/HACS-custom-orange"></a>
-  <a href="https://www.home-assistant.io/"><img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2026.8%2B-7e57c2"></a>
+  <a href="https://www.home-assistant.io/"><img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2026.12%2B-7e57c2"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/github/license/nsleigh/norman-blinds?color=4c9a52"></a>
   <a href="https://github.com/nsleigh/norman-blinds/releases"><img alt="downloads" src="https://img.shields.io/github/downloads/nsleigh/norman-blinds/total?label=downloads&color=3b6fd6"></a>
   <a href="https://github.com/nsleigh/norman-blinds/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/nsleigh/norman-blinds?style=flat&label=stars&color=c9a227"></a>
@@ -23,9 +23,10 @@ Also see https://github.com/Herbertmt978/Norman-HA-Integration for an alternativ
 
 - **A cover for each blind**, which you can open, close or set to a position.
 - **A cover for each room**, showing the average position of its blinds and moving them all together.
+- **Tilt for tilt shutters.** On tilt shutters the louvres are open in the middle of the travel and closed at both ends, so covers in tilt rooms show the tilt instead of a position: open is 63%, and 0% and 100% are both closed. Open and close still work. Use `cover.set_cover_tilt_position` rather than `cover.set_cover_position` for these covers. Choose the tilt rooms under **Tilt rooms** in **Configure**. Until you do, rooms the hub sets up with a tilt style (room style 2, 3 or 13) are tilt, but the hub's style isn't reliable, so check the list. See [Room styles](API.md#room-styles) in API.md.
 - **View, Privacy and Favorite buttons for each room**, the same presets as the Norman app.
 - **Diagnostic sensors for each blind**: battery, position, signal strength, temperature, solar, USB power, firmware version and model. Some are disabled by default, and a sensor isn't created if the blind doesn't report that value.
-- **A Favorite position option** (**Settings → Devices & services → Norman Blinds → Configure**), which sets the position HA records after the Favorite button. See [Room presets](API.md#room-presets) in API.md.
+- **Options** (**Settings → Devices & services → Norman Blinds → Configure**): the tilt rooms (above), and the Favorite position, which sets the position HA records after the Favorite button. See [Room presets](API.md#room-presets) in API.md.
 
 New blinds and rooms added to the hub show up in HA without a restart.
 
@@ -39,7 +40,7 @@ New blinds and rooms added to the hub show up in HA without a restart.
 4. Search for **Norman Blinds** in HACS, download it, then restart Home Assistant.
 5. Go to **Settings → Devices & services → Add integration** and search for **Norman Blinds**.
 
-Requires Home Assistant 2026.8.0 or later.
+Requires Home Assistant 2026.12.0 or later.
 
 ### Manual
 

@@ -16,7 +16,7 @@ from custom_components.norman_blinds.api import (
 from custom_components.norman_blinds.const import MAX_TOLERATED_UPDATE_FAILURES
 from custom_components.norman_blinds.coordinator import NormanBlindsDataUpdateCoordinator
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.norman_blinds.api import NormanBlindsWrongHubError
 from custom_components.norman_blinds.const import DOMAIN

@@ -5,14 +5,17 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_CLOSED, STATE_OPEN, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.norman_blinds import async_remove_config_entry_device
-from custom_components.norman_blinds.const import CONF_FAVORITE_POSITION, DOMAIN
+from homeassistant.data_entry_flow import FlowResultType
+
+from custom_components.norman_blinds.const import CONF_FAVORITE_POSITION, CONF_TILT_ROOMS, DOMAIN
 
 from homeassistant.exceptions import HomeAssistantError
 
@@ -164,9 +167,19 @@ async def test_existing_room_entities_keep_their_ids(
 
 # --- covers -----------------------------------------------------------------
 
+# The fixtures' Study is a tilt room (Style 13, as on the real hub). The
+# position tests run with it as a linear room instead.
+LINEAR_ROOMS = [{**room, "Style": 1} for room in ROOMS]
+
+
+@pytest.fixture
+def linear_study(mock_api: MagicMock) -> MagicMock:
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(rooms=LINEAR_ROOMS)
+    return mock_api
+
 
 async def test_blind_state_is_inverted_from_hub(
-    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+    hass: HomeAssistant, config_entry: MockConfigEntry, linear_study: MagicMock
 ) -> None:
     await setup_integration(hass, config_entry)
 
@@ -183,7 +196,7 @@ async def test_blind_state_is_inverted_from_hub(
 
 
 async def test_room_cover_averages_its_blinds(
-    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+    hass: HomeAssistant, config_entry: MockConfigEntry, linear_study: MagicMock
 ) -> None:
     await setup_integration(hass, config_entry)
 
@@ -207,10 +220,11 @@ async def test_room_cover_averages_its_blinds(
 async def test_set_position_snaps_to_hub_steps(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
-    mock_api: MagicMock,
+    linear_study: MagicMock,
     ha_position: int,
     hub_position: int,
 ) -> None:
+    mock_api = linear_study
     await setup_integration(hass, config_entry)
 
     await cover_service(hass, "set_cover_position", STUDY_BLIND, position=ha_position)
@@ -242,6 +256,195 @@ async def test_open_close(
 
     await cover_service(hass, service, LIVING_ROOM)
     mock_api.async_set_room_position.assert_awaited_once_with(LIVING_ID, hub_position)
+
+
+async def test_tilt_room_exposes_tilt_not_position(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+
+    for entity_id in (STUDY_BLIND, STUDY_ROOM):
+        attrs = hass.states.get(entity_id).attributes
+        assert "current_position" not in attrs
+        assert attrs["open_tilt_position"] == 63
+        assert attrs["closed_tilt_positions"] == [0, 100]
+        features = attrs["supported_features"]
+        assert features & CoverEntityFeature.SET_TILT_POSITION
+        assert features & CoverEntityFeature.OPEN
+        assert not features & CoverEntityFeature.SET_POSITION
+
+    # Linear rooms are unchanged.
+    bay = hass.states.get(BAY_BLIND).attributes
+    assert bay["current_position"] == 100
+    assert "current_tilt_position" not in bay
+    assert "open_tilt_position" not in bay
+
+
+async def test_tilt_state(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    windows = [dict(w) for w in WINDOWS]
+    windows[1]["position"] = 0  # louvres down: the other closed end
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(windows=windows)
+    await setup_integration(hass, config_entry)
+
+    # Hub 37 -> tilt 63, open.
+    open_blind = hass.states.get(STUDY_BLIND)
+    assert open_blind.state == STATE_OPEN
+    assert open_blind.attributes["current_tilt_position"] == 63
+    # Hub 0 -> tilt 100, which is closed (it was "100% open" as a position).
+    down = hass.states.get("cover.study_id_3ccf")
+    assert down.state == STATE_CLOSED
+    assert down.attributes["current_tilt_position"] == 100
+
+
+async def test_tilt_room_closed_only_when_every_blind_is(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    # Blinds closed at opposite ends average to tilt 50, but the room is closed.
+    windows = [dict(w) for w in WINDOWS]
+    windows[0]["position"] = 0
+    windows[1]["position"] = 100
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(windows=windows)
+    await setup_integration(hass, config_entry)
+
+    room = hass.states.get(STUDY_ROOM)
+    assert room.attributes["current_tilt_position"] == 50
+    assert room.state == STATE_CLOSED
+
+
+@pytest.mark.parametrize(
+    ("style", "close_at"),
+    [(13, 100), (2, 0), (3, 0)],
+)
+@pytest.mark.parametrize(
+    ("service", "data", "hub_position"),
+    [
+        ("open_cover_tilt", {}, 37),
+        ("open_cover", {}, 37),
+        ("set_cover_tilt_position", {"tilt_position": 63}, 37),
+        ("set_cover_tilt_position", {"tilt_position": 0}, 100),
+        ("set_cover_tilt_position", {"tilt_position": 70}, 25),
+    ],
+)
+async def test_tilt_commands(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    style: int,
+    close_at: int,
+    service: str,
+    data: dict[str, Any],
+    hub_position: int,
+) -> None:
+    rooms = [{**room, "Style": style} if room["Id"] == STUDY_ID else room for room in ROOMS]
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(rooms=rooms)
+    await setup_integration(hass, config_entry)
+
+    await cover_service(hass, service, STUDY_BLIND, **data)
+    mock_api.async_set_window_position.assert_awaited_once_with(15566, hub_position)
+    await cover_service(hass, service, STUDY_ROOM, **data)
+    mock_api.async_set_room_position.assert_awaited_once_with(STUDY_ID, hub_position)
+
+    # Close goes to the style's preferred closed end.
+    for close in ("close_cover_tilt", "close_cover"):
+        mock_api.async_set_window_position.reset_mock()
+        await cover_service(hass, close, STUDY_BLIND)
+        mock_api.async_set_window_position.assert_awaited_once_with(15566, close_at)
+
+
+async def test_tilt_command_updates_state(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    moved = [dict(w) for w in WINDOWS]
+    moved[0]["position"] = 100
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(windows=moved)
+
+    await cover_service(hass, "close_cover_tilt", STUDY_BLIND)
+    state = hass.states.get(STUDY_BLIND)
+    assert state.state == STATE_CLOSED
+    assert state.attributes["current_tilt_position"] == 0
+
+
+async def test_style_change_switches_mode(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    assert "current_tilt_position" in hass.states.get(STUDY_BLIND).attributes
+
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(rooms=LINEAR_ROOMS)
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    for entity_id in (STUDY_BLIND, STUDY_ROOM):
+        attrs = hass.states.get(entity_id).attributes
+        assert "current_tilt_position" not in attrs
+        assert "current_position" in attrs
+
+
+# --- tilt rooms option -------------------------------------------------------
+
+
+def _schema_default(result: dict, key: str):
+    for marker in result["data_schema"].schema:
+        if marker == key:
+            return marker.default()
+    raise KeyError(key)
+
+
+async def _set_options(hass: HomeAssistant, entry: MockConfigEntry, **values) -> dict:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_FAVORITE_POSITION: "65", **values}
+    )
+    await hass.async_block_till_done()
+    return result
+
+
+async def test_options_flow_tilt_rooms_default_from_style(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    # The Study is Style 13; the Living Room is Style 1.
+    assert _schema_default(result, CONF_TILT_ROOMS) == [str(STUDY_ID)]
+
+
+async def test_options_flow_tilt_rooms_apply_without_reload(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    assert "current_position" in hass.states.get("cover.living_room").attributes
+    polls = mock_api.async_get_combined_state.await_count
+
+    result = await _set_options(
+        hass, config_entry, **{CONF_TILT_ROOMS: [str(STUDY_ID), str(LIVING_ID)]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert config_entry.options[CONF_TILT_ROOMS] == sorted([str(STUDY_ID), str(LIVING_ID)])
+
+    # Applied straight away, from the data already polled.
+    assert mock_api.async_get_combined_state.await_count == polls
+    for entity_id in ("cover.living_room", "cover.living_room_bay"):
+        attrs = hass.states.get(entity_id).attributes
+        assert "current_position" not in attrs
+        assert attrs["open_tilt_position"] == 63
+    # The Bay blind is at hub 0: a closed end.
+    assert hass.states.get("cover.living_room_bay").state == "closed"
+
+    # A Style 1 room ticked as tilt closes at hub 100.
+    await hass.services.async_call(
+        "cover", "close_cover_tilt", {"entity_id": "cover.living_room_bay"}, blocking=True
+    )
+    mock_api.async_set_window_position.assert_awaited_once_with(20001, 100)
+
+    # Unticking every room turns the Study back into a position cover.
+    await _set_options(hass, config_entry, **{CONF_TILT_ROOMS: []})
+    assert config_entry.options[CONF_TILT_ROOMS] == []
+    assert "current_position" in hass.states.get("cover.study").attributes
 
 
 async def test_command_updates_state_then_polls(
@@ -438,7 +641,7 @@ async def test_rejected_cover_command_is_reported(
     hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
 ) -> None:
     await setup_integration(hass, config_entry)
-    before = hass.states.get(STUDY_BLIND).attributes["current_position"]
+    before = hass.states.get(STUDY_BLIND).attributes["current_tilt_position"]
     mock_api.async_set_window_position.side_effect = NormanBlindsCommandError(
         "Hub rejected the command (errorCode -5)"
     )
@@ -447,7 +650,7 @@ async def test_rejected_cover_command_is_reported(
         await cover_service(hass, "close_cover", STUDY_BLIND)
 
     # No optimistic update for a command the hub refused.
-    assert hass.states.get(STUDY_BLIND).attributes["current_position"] == before
+    assert hass.states.get(STUDY_BLIND).attributes["current_tilt_position"] == before
 
 
 async def test_unreachable_hub_on_command_is_reported(

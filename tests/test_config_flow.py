@@ -8,11 +8,12 @@ from aiohttp import ClientError
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.norman_blinds.api import NormanBlindsApiError, NormanBlindsAuthError
 from custom_components.norman_blinds.const import (
     CONF_FAVORITE_POSITION,
+    CONF_TILT_ROOMS,
     CONF_HOST,
     CONF_PASSWORD,
     DEFAULT_PASSWORD,
@@ -181,6 +182,24 @@ async def test_options_flow_sets_favorite_position(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.options == {CONF_FAVORITE_POSITION: 50}
+
+
+async def test_options_flow_keeps_tilt_rooms_when_not_loaded(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        config_entry, options={CONF_FAVORITE_POSITION: 65, CONF_TILT_ROOMS: ["1"]}
+    )
+
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    # No rooms known, so the room list isn't offered...
+    assert all(marker != CONF_TILT_ROOMS for marker in result["data_schema"].schema)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_FAVORITE_POSITION: "50"}
+    )
+    # ...and the saved choice is kept.
+    assert config_entry.options == {CONF_FAVORITE_POSITION: 50, CONF_TILT_ROOMS: ["1"]}
 
 
 async def test_reauth_refuses_a_different_hub(

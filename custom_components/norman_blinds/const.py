@@ -36,6 +36,19 @@ REMOTE_CONTROL_MODEL = 1
 # stored positions stale, so HA showed the wrong state.
 ROOM_REMOTE_CONTROL_LID = 3
 ALLOWED_POSITIONS: tuple[int, ...] = (100, 81, 65, 50, 37, 25, 12, 0)
+OPEN_POSITION = 37  # hub position that "open" moves to (63% in HA)
+
+# Tilt shutters have their louvres open around the middle of the travel
+# (OPEN_POSITION) and closed at both ends; covers in tilt rooms expose tilt
+# instead of position. Which rooms are tilt is the CONF_TILT_ROOMS option (room
+# ids as strings). Until it's set, rooms whose getRoomInfo "Style" is in
+# TILT_ROOM_STYLES are tilt, as in the reference client, but Style isn't
+# reliable: on the author's hub a Style 1 room has the same tilt shutters as a
+# Style 13 one. Close goes to hub 0 for CLOSE_AT_0_STYLES and to hub 100
+# otherwise. See "Room styles" in API.md.
+CONF_TILT_ROOMS = "tilt_rooms"
+TILT_ROOM_STYLES: frozenset[int] = frozenset({2, 3, 13})
+CLOSE_AT_0_STYLES: frozenset[int] = frozenset({2, 3})
 SOLAR_NO_READING = 65535  # 0xFFFF: the blind reports no solar reading
 
 # The hub's own "Favorite" command moves every blind to the favourite stored in

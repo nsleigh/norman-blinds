@@ -30,10 +30,12 @@ from .api import (
 from .const import (
     ALLOWED_POSITIONS,
     CONF_FAVORITE_POSITION,
+    CONF_TILT_ROOMS,
     DEFAULT_FAVORITE_POSITION,
     DEFAULT_PASSWORD,
     DOMAIN,
 )
+from .devices import room_id, tilt_room_ids, window_room_id
 
 DATA_SCHEMA = vol.Schema(
     {
@@ -196,33 +198,71 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class NormanBlindsOptionsFlow(OptionsFlow):
-    """Options: the position the Favorite buttons move a room to."""
+    """Options: the Favorite position and which rooms have tilt shutters."""
+
+    def _known_rooms(self) -> list[dict[str, Any]]:
+        """Return the rooms from the last poll (empty if the entry isn't loaded)."""
+
+        data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        if not data or not data["coordinator"].data:
+            return []
+        state = data["coordinator"].data
+        rooms = [room for room in state.get("rooms") or [] if room_id(room) is not None]
+        if rooms:
+            return rooms
+        # No getRoomInfo: derive the rooms from the blinds, as the buttons do.
+        seen: dict[Any, dict[str, Any]] = {}
+        for item in state.get("windows", []):
+            rid = window_room_id(item.get("window") or {})
+            if rid is not None and rid not in seen:
+                seen[rid] = {"Id": rid, "Name": item.get("suggested_area")}
+        return list(seen.values())
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose the favourite position."""
+        """Choose the favourite position and the tilt rooms."""
+
+        options = self.config_entry.options
+        rooms = self._known_rooms()
 
         if user_input is not None:
-            return self.async_create_entry(
-                data={CONF_FAVORITE_POSITION: int(user_input[CONF_FAVORITE_POSITION])}
-            )
+            data: dict[str, Any] = {
+                CONF_FAVORITE_POSITION: int(user_input[CONF_FAVORITE_POSITION])
+            }
+            if rooms:
+                data[CONF_TILT_ROOMS] = sorted(user_input.get(CONF_TILT_ROOMS, []))
+            elif CONF_TILT_ROOMS in options:
+                data[CONF_TILT_ROOMS] = options[CONF_TILT_ROOMS]
+            return self.async_create_entry(data=data)
 
-        current = self.config_entry.options.get(
-            CONF_FAVORITE_POSITION, DEFAULT_FAVORITE_POSITION
-        )
+        current = options.get(CONF_FAVORITE_POSITION, DEFAULT_FAVORITE_POSITION)
         # Offer the hub's supported positions, labelled in HA's % open.
-        options = [
+        positions = [
             SelectOptionDict(value=str(pos), label=f"{100 - pos}% open")
             for pos in sorted(ALLOWED_POSITIONS, reverse=True)
         ]
-        return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_FAVORITE_POSITION, default=str(current)): SelectSelector(
-                        SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN)
-                    )
-                }
-            ),
-        )
+        schema: dict[Any, Any] = {
+            vol.Required(CONF_FAVORITE_POSITION, default=str(current)): SelectSelector(
+                SelectSelectorConfig(options=positions, mode=SelectSelectorMode.DROPDOWN)
+            )
+        }
+        if rooms:
+            # Only offer rooms the hub reports; the hub may return the same
+            # room more than once, so key by id.
+            room_options = {
+                str(room_id(room)): SelectOptionDict(
+                    value=str(room_id(room)),
+                    label=room.get("Name") or room.get("name") or f"Room {room_id(room)}",
+                )
+                for room in rooms
+            }
+            chosen = tilt_room_ids(options, rooms) & room_options.keys()
+            schema[vol.Optional(CONF_TILT_ROOMS, default=sorted(chosen))] = SelectSelector(
+                SelectSelectorConfig(
+                    options=list(room_options.values()),
+                    multiple=True,
+                    mode=SelectSelectorMode.LIST,
+                )
+            )
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))

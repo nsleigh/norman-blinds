@@ -1,11 +1,12 @@
 """Device registry helpers shared by the platforms."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.helpers.device_registry import DeviceInfo
 
-from .const import DOMAIN
+from .const import CONF_TILT_ROOMS, DOMAIN, TILT_ROOM_STYLES
 
 HUB_IDENTIFIER = (DOMAIN, "hub")
 
@@ -67,3 +68,19 @@ def room_id(room: dict[str, Any]) -> Any:
     """Return a room payload's id (field names vary)."""
 
     return room.get("Id") or room.get("id") or room.get("roomId")
+
+
+def tilt_room_ids(options: Mapping[str, Any], rooms: list[dict[str, Any]]) -> set[str]:
+    """Return the ids (as strings) of the rooms whose covers expose tilt.
+
+    The tilt_rooms option decides once it's set; until then, rooms whose
+    getRoomInfo Style is a tilt style.
+    """
+
+    if (chosen := options.get(CONF_TILT_ROOMS)) is not None:
+        return {str(value) for value in chosen}
+    return {
+        str(room_id(room))
+        for room in rooms
+        if room.get("Style") in TILT_ROOM_STYLES and room_id(room) is not None
+    }

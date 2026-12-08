@@ -7,7 +7,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.norman_blinds.const import CONF_HOST, CONF_PASSWORD, DOMAIN
 
@@ -19,8 +19,8 @@ LIVING_ID = 6385
 
 # Shapes taken from API.md (getRoomInfo / getWindowInfo).
 ROOMS: list[dict[str, Any]] = [
-    {"groupname": ["Left", "Middle", "Right", "All", "group5"], "Id": STUDY_ID, "Name": "Study"},
-    {"groupname": ["Left", "Middle", "Right", "All", "group5"], "Id": LIVING_ID, "Name": "Living Room"},
+    {"groupname": ["Left", "Middle", "Right", "All", "group5"], "Id": STUDY_ID, "Name": "Study", "Style": 13},
+    {"groupname": ["Left", "Middle", "Right", "All", "group5"], "Id": LIVING_ID, "Name": "Living Room", "Style": 1},
 ]
 
 WINDOWS: list[dict[str, Any]] = [
@@ -86,11 +86,6 @@ def combined_state(
             {"window": window, "room": room, "room_name": name, "suggested_area": name}
         )
     return {"rooms": rooms, "windows": combined}
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
-    """Let HA load custom_components/norman_blinds in every test."""
 
 
 @pytest.fixture

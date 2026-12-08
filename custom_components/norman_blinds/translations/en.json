@@ -55,9 +55,10 @@
     "step": {
       "init": {
         "title": "Norman Blinds options",
-        "description": "The position the room Favorite buttons record. A Favorite press sends the hub's own Favorite (each blind goes to the favourite stored in its motor), then about 20 seconds later records this position so HA shows where the blinds are. Set it to match your favourite in the Norman app, or blinds that respond to room position commands will move to this value instead.",
+        "description": "Favorite position: the position the room Favorite buttons record. A Favorite press sends the hub's own Favorite (each blind goes to the favourite stored in its motor), then about 20 seconds later records this position so HA shows where the blinds are. Set it to match your favourite in the Norman app, or blinds that respond to room position commands will move to this value instead.\n\nTilt rooms: rooms with tilt shutters, whose louvres are open in the middle of the travel and closed at both ends. Their covers show tilt (open is 63%; 0% and 100% are both closed) instead of a position.",
         "data": {
-          "favorite_position": "Favorite position"
+          "favorite_position": "Favorite position",
+          "tilt_rooms": "Tilt rooms"
         }
       }
     }

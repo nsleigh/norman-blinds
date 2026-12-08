@@ -1,2 +1,2 @@
-# Pins Home Assistant and pytest; bump together when moving to a newer HA.
-pytest-homeassistant-custom-component==0.13.375
+# Pins Home Assistant (the package's version is HA's); bump when moving to a newer HA.
+pytest-homeassistant==2026.12.1
