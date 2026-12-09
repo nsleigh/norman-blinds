@@ -27,6 +27,7 @@ The Gen 2 **ShadeAuto** hub (`com.norman.SmartShutter`) uses a different protoco
   - [AdminLogin / AdminLogout](#adminlogin--adminlogout)
   - [getRoomInfo](#getroominfo)
   - [getWindowInfo](#getwindowinfo)
+  - [setWindowInfo](#setwindowinfo)
   - [getSceneInfo](#getsceneinfo)
   - [getScheduleInfo](#getscheduleinfo)
   - [UploadGPS](#uploadgps)
@@ -161,7 +162,7 @@ POST /cgi-bin/cgi/GatewayLogout
 
 ### AdminLogin / AdminLogout
 
-These need a gateway session first. `AdminLogin` appears to raise the session's privileges. Nothing the integration does requires it, although `getRoomInfo` was once noted as possibly needing it. The reference client never calls `AdminLogin`, but it does call `AdminLogout` before `GatewayLogout`. The official app also sends `AdminLogout` without having called `AdminLogin` (see [Session lifecycle](#session-lifecycle)). **[observed] [ref] [app]**
+These need a gateway session first. `AdminLogin` raises the session's privileges: it's the app's **Edit Mode**, which only one user can be in at a time **[manual]**. The app sends it just before changing the hub's setup, for example before [deleting a shutter](#setwindowinfo) **[app]**. Nothing the integration does requires it, although `getRoomInfo` was once noted as possibly needing it. The reference client never calls `AdminLogin`, but it does call `AdminLogout` before `GatewayLogout`. The official app also sends `AdminLogout` without having called `AdminLogin` (see [Session lifecycle](#session-lifecycle)). **[observed] [ref] [app]**
 
 ```http
 POST /cgi-bin/cgi/AdminLogin      {}
@@ -284,7 +285,50 @@ The wrapper is `{ "totalWindow": 6, "windows": [ … ] }`.
 | `3cce` (15566) | Study | 0 | `[0,1,0,1,0]` | 10 | `[0,1,0,3,0]` | Middle + All |
 | `ab36` (43830) | Study | 0 | `[0,0,1,1,0]` | 12 | `[0,0,1,2,0]` | Right + All |
 
-As of 2026-12-09, after blinds were re-added in the app. The Living Room's Middle blind used to be `3182` (12674), and the All slot's `levelsort` used to run Left 2, Middle 1, Right 3. It now runs Left 1, Right 2, Middle 3 in both rooms.
+As of the morning of 2026-12-09, after blinds were re-added in the app. Later that day `ab36` was deleted (see [setWindowInfo](#setwindowinfo)). The Living Room's Middle blind used to be `3182` (12674), and the All slot's `levelsort` used to run Left 2, Middle 1, Right 3. It now runs Left 1, Right 2, Middle 3 in both rooms.
+
+#### One blind's position
+
+The app reads a single blind's position when its shutter screen opens: **[app]**
+
+```http
+POST /cgi-bin/cgi/getWindowInfo
+{ "action": "single_position", "Id": 43830 }
+```
+
+```json
+{ "totalWindow": 1, "windows": [ { "Id": 43830, "position": 37 } ] }
+```
+
+For an `Id` the hub doesn't have, `windows` is empty and `totalWindow` is `0`. This is the stored position, as in the full list, not a reading from the motor.
+
+### setWindowInfo
+
+**Changes the hub's blind records.** Needs a session, and the app sends [`AdminLogin`](#adminlogin--adminlogout) first. Captured from the app's **Delete Shutter** (shutter → Settings → Advanced Settings), 2026-12-09: **[app]**
+
+```http
+POST /cgi-bin/cgi/setWindowInfo
+{ "action": "del", "Id": 43830 }
+```
+
+```json
+{ "action": "del", "status": "Success" }
+```
+
+The app then immediately rewrites every remaining blind's `levelsort`, renumbering the group order without the deleted blind:
+
+```http
+POST /cgi-bin/cgi/setWindowInfo
+{ "action": "total", "windows": [ { "Id": 33774, "levelsort": [1,0,0,1,0] }, { "Id": 15566, "levelsort": [0,1,0,2,0] }, … ] }
+```
+
+```json
+{ "action": "total", "status": "Success" }
+```
+
+`total` carries every remaining blind in every room. Only the deleted blind's room actually changed; the others were resent with the same values.
+
+**[observed]** After the delete, `getWindowInfo` listed 5 blinds and the hub no longer knew `43830`. Deleting only removes the hub's record of the blind. The motor stays paired to its remote's groups, so room and group commands still go to it. On 2026-12-09 `ab36` was deleted because a new motor had been fitted in that shutter and its record never answered status requests. A manual search on the hub straight afterwards didn't find the motor (still 5 blinds after the search finished), so a search alone doesn't bring a motor back if the hub can't hear it. **[inferred]** That points to the motor's replies not reaching the hub (radio range; the hub manual recommends a repeater in every room) rather than a stale record.
 
 ### getSceneInfo
 
@@ -579,7 +623,7 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 2. **Per-group entities.** Because `Lid` 0–2 move a single group, Left, Middle and Right could each become their own entity, without needing `type: "window"`.
 3. **What do `errorCode: -12` and `-13` mean exactly?** The app's error strings would answer this, but the app is iOS-only and App Store builds are encrypted, so they can't be read from the app itself. Capturing the app's plain-HTTP traffic is the way forward.
 4. **Endpoints that aren't documented yet.** The 2026-11-04 capture found `getSceneInfo`, `getScheduleInfo` and `UploadGPS`, and showed the drops aren't caused by schedules. Still not captured: creating a schedule or scene (the record formats), and the hub settings and firmware screens.
-5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response. The app has an **Operation Mode**, which any number of users can be in at once, and an **Edit Mode**, which only one user can be in at a time (needed to edit scenes and schedules). `admin` and `AdminLogin` / `AdminLogout` probably relate to Edit Mode. **[manual] [inferred]**
+5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response. The app has an **Operation Mode**, which any number of users can be in at once, and an **Edit Mode**, which only one user can be in at a time (needed to edit scenes and schedules). `AdminLogin` is Edit Mode: the app sends it before deleting a shutter (2026-12-09). `admin` in the login response is probably whether someone is already in Edit Mode. **[manual] [app] [inferred]**
 6. **Does `type: "window"` record positions?** `fullclose` does and `Favorite` doesn't (tested 2026-11-04). On 2026-12-09 a `window` command to `100` for a blind already at `100` (stored `37`) was followed by a stored `100`, but it was sent just after a `Lid: 9` close, and another blind's stored position changed at the same time. So that may have been a motor reporting back. Retest on a blind whose stored position is stale, with no other command in the previous two minutes.
 7. **Where is the favourite position stored?** Not in anything the API returns. The hub doesn't record it after a `Favorite` command, nothing in `getRoomInfo` or `getWindowInfo` holds it (`scenes[].Position` is `0` everywhere), and the official app never reads it either. The manuals answer most of this: the favourite is set on the remote ("Setup My Favourite") for each group, and is copied to the hub when the remote joins. So it lives in the remote and the motors, and isn't exposed by the API. An integration has to be told the position (this one has a **Favorite position** option). **[app] [observed] [manual]**
-8. **Why doesn't Study Right (`ab36`) answer status requests?** It moves for room and group commands, but a `search` for it times out (Study Middle, in the same room, answers in about 3 s), and battery checks leave its placeholder readings in place. The motor's commands come from the hub, but its replies apparently don't get back. Things to try, cheapest first: reboot the motor (hold its button 3 s to switch off, 3 s to switch on; it recalibrates for about 45 s), add a repeater near the Study (the hub manual says each room needs one), or re-pair it to the remote (see the README's [Re-adding a blind](README.md#re-adding-a-blind)).
+8. **Why doesn't the Study Right motor answer the hub?** Its record (`ab36`) moved for room and group commands, but a `search` for it timed out (Study Middle, in the same room, answers in about 3 s), and battery checks never replaced its placeholder readings. A new motor had been fitted in that shutter, so the record may have been the old motor's. But after deleting it (see [setWindowInfo](#setwindowinfo)), a manual search didn't find any motor there, so the hub probably can't hear this motor at all. Still to try: reboot the motor and search again, or search with the hub close to the shutter, or add a repeater (the hub manual says every room needs one).
