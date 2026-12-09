@@ -9,7 +9,7 @@ Each fact is tagged with where it comes from:
 | **[observed]** | Seen on this repo's hub (`NORMANHUB_9DDD2D`, 2 rooms, 6 blinds), or used by this integration in production. |
 | **[ref]** | Taken from the gen1 client in [Herbertmt978/Norman-HA-Integration](https://github.com/Herbertmt978/Norman-HA-Integration), which talks to the same hub. |
 | **[inferred]** | Worked out from the data here, but not yet confirmed by a test. |
-| **[app]** | Seen in a capture of the official iOS app's traffic to this hub (2026-11-04, via an HTTP proxy). |
+| **[app]** | Seen in a capture of the official iOS app's traffic to this hub (2026-11-04 and 2026-12-09, via an HTTP proxy). |
 
 The Gen 2 **ShadeAuto** hub (`com.norman.SmartShutter`) uses a different protocol on port 10123. This document doesn't cover it.
 
@@ -76,7 +76,7 @@ There are two ways to manage the session:
 - **This integration** keeps one session open. It logs in again only when the hub reports that the session has expired. **[observed]**
 - **The reference client** wraps every operation as login → request(s) → logout, behind a lock, so that no two requests ever overlap at the hub. It logs out with `AdminLogout` followed by `GatewayLogout`. **[ref]**
 
-- **The official app** logs in once when it opens and uses that session for everything. It didn't log out at any point in the capture, and it never calls `AdminLogin`. **[app]**
+- **The official app** logs in once when it opens and uses that session for everything. It never calls `AdminLogin` and never logs out with `GatewayLogout`. In the 2026-12-09 capture it sent `AdminLogout` on its own when the app was closed; the 2026-11-04 capture had no logout at all. **[app]**
 
 The session cookie is `Session=<number>`. Later responses echo it back in a lowercase `session: Session=…` header rather than `Set-Cookie`. **[app]**
 
@@ -157,7 +157,7 @@ POST /cgi-bin/cgi/GatewayLogout
 
 ### AdminLogin / AdminLogout
 
-These need a gateway session first. `AdminLogin` appears to raise the session's privileges. Nothing the integration does requires it, although `getRoomInfo` was once noted as possibly needing it. The reference client never calls `AdminLogin`, but it does call `AdminLogout` before `GatewayLogout`. **[observed] [ref]**
+These need a gateway session first. `AdminLogin` appears to raise the session's privileges. Nothing the integration does requires it, although `getRoomInfo` was once noted as possibly needing it. The reference client never calls `AdminLogin`, but it does call `AdminLogout` before `GatewayLogout`. The official app also sends `AdminLogout` without having called `AdminLogin` (see [Session lifecycle](#session-lifecycle)). **[observed] [ref] [app]**
 
 ```http
 POST /cgi-bin/cgi/AdminLogin      {}
@@ -405,6 +405,28 @@ The hub replies `{"Favorite": "ok"}` (keyed by the command type) rather than `{"
 
 The official app sends `Favorite` **without** an `action` field: `{"type": "Favorite", "id": <room id>}`. With `action: 2` it works the same. The app never reads or sends the favourite position itself, so it isn't exposed by the API; it's presumably stored in the motors or the hub. **[app] [observed]**
 
+#### Battery check and blind search
+
+The app's battery checks ask the motors to report their status. The hub then stores the motors' new `battery`, `Rssi` and `temp` values, which `getWindowInfo` returns. **[app] [observed]**
+
+```json
+{ "type": "check_battery", "action": 1 }
+{ "type": "check_battery", "action": 2, "id": 17488 }
+{ "type": "search", "action": 1, "id": 43830 }
+```
+
+| Request | App action | Response |
+|---------|------------|----------|
+| `check_battery`, `action: 1` | Check all | `{"check_battery": "ok"}` |
+| `check_battery`, `action: 2`, `id` = room `Id` | Check one room | `{"check_battery": "ok"}` |
+| `search`, `action: 1`, `id` = window `Id` | Check one blind | `{"search": "search timeout"}` after about 9 s when the motor doesn't answer |
+
+`action` follows the room presets: `1` means every room and `2` means the room in `id`. `check_battery` is fire-and-forget, like the other commands, so `ok` doesn't mean every motor answered. `search` waits for the one motor's reply. Only the timeout response has been captured so far, so the format of a successful reply is unknown. **[app]**
+
+**[observed]** These checks move the blinds. After `check_battery` on 2026-12-09, every blind in the checked rooms had closed and the hub reported them all at `100`, including two Living Room blinds that had been at `65`. Whether `search` moves the blind isn't confirmed. Check before sending these from an integration.
+
+**[observed]** A check is the only known way to replace a newly paired motor's placeholder readings; see [Hub behaviour and quirks](#hub-behaviour-and-quirks). This integration doesn't send either command.
+
 ---
 
 ## Data model: rooms, groups, levels
@@ -510,7 +532,7 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 - **Resyncing wrong positions.** If the reported positions don't match the blinds, send the room's real position as a `level` command with `Lid: 3` (for example `100` if the blinds are closed). The blinds don't move if they're already there, and the hub records the position. **[observed]**
 - **A motor can be missing from a group.** The hub's group data and a motor's actual group membership can disagree. On this hub, Study Right (`ab36`) was listed in the Study's All group (`level[3] == 1`) but ignored `Lid: 3` twice, while it moved for `Lid: 2` (Right) and for the hub's `Favorite`. Re-adding the blind to the room in the Norman app fixed it: on 2026-12-09 a single `Lid: 3` command closed all three Study blinds. **[observed]**
 - **Stale readings.** `solar` is `65535` when there's no reading. Some blinds don't report `Rssi` at all. **[observed]**
-- **A newly paired motor reports placeholder readings until a battery check.** On 2026-12-09, the two blinds that had just been added or re-added in the app were the only ones with `Rssi` exactly `100`. One reported `battery` `"100"` (Study Right `ab36`) and the other `"0"` (Living Room Middle `6db8`). The app showed `0%` for both. `6db8` was working and moved several times that morning without its reading changing, so moving a blind doesn't refresh it. The app's battery check does: after "check all" and then a check of `6db8` alone (which the app showed as `90%`), `getWindowInfo` reported `6db8` as `battery` `"89"` and `Rssi` `62`, and the other blinds' readings changed slightly too. `ab36` still reported `100` and `100` afterwards, so the check may not have reached it. "Check all" also moved every blind. The request the app sends for a battery check hasn't been captured yet (see [Open questions](#open-questions)). A `battery` of `"0"` on a blind that still moves is probably a placeholder, but this integration shows the value as it is, since a flat battery also reads `0`. **[observed]**
+- **A newly paired motor reports placeholder readings until it answers a battery check.** On 2026-12-09, the two blinds that had just been added or re-added in the app were the only ones with `Rssi` exactly `100`. One reported `battery` `"100"` (Study Right `ab36`) and the other `"0"` (Living Room Middle `6db8`). The app showed `0%` for both. `6db8` was working and moved several times that morning without its reading changing, so moving a blind doesn't refresh it. A [battery check](#battery-check-and-blind-search) does: afterwards `6db8` reported `battery` `"89"`, then `"90"`, with `Rssi` around `62`, and the other blinds' readings changed slightly. `ab36` still reported `100` and `100` after two checks of all blinds and a check of the Study, and a `search` for it returned `search timeout`. So `ab36` carries out commands but doesn't answer status requests, and its readings stay at the placeholders. A `battery` of `"0"` on a blind that still moves is probably a placeholder, but this integration shows the value as it is, since a flat battery also reads `0`. **[observed] [app]**
 
 ---
 
@@ -523,4 +545,4 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response.
 6. **Does `type: "window"` record positions?** `fullclose` does and `Favorite` doesn't (tested 2026-11-04). Check by sending it and comparing `getWindowInfo.position` before and after.
 7. **Where is the favourite position stored?** Not in anything the API returns. The hub doesn't record it after a `Favorite` command, nothing in `getRoomInfo` or `getWindowInfo` holds it (`scenes[].Position` is `0` everywhere), and the official app never reads it either. It's presumably stored in the motors. An integration has to be told the position (this one has a **Favorite position** option). **[app] [observed]**
-8. **What request does the app's battery check send?** The app can check one blind or all of them, and a check makes the motors report real `battery` and `Rssi` values (see [Hub behaviour and quirks](#hub-behaviour-and-quirks)). The request format is unknown: it isn't in the 2026-11-04 capture or the reference client. Check all also moves every blind. Capture it with an HTTP proxy before sending it from an integration.
+8. **Why doesn't Study Right (`ab36`) answer status requests?** It moves for room and group commands, but a `search` for it times out and battery checks leave its placeholder readings in place. Re-pairing it again, moving it closer to the hub, or checking its battery in person might tell. Also unknown: what a successful `search` reply looks like, and whether `search` moves the blind.
