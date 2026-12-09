@@ -259,7 +259,7 @@ The wrapper is `{ "totalWindow": 6, "windows": [ … ] }`.
 | `groupId` | `level` packed into a bitmask: bit *n* is set when `level[n] == 1`. **[inferred]** |
 | `position` | Current position, `0`–`100`, on the hub's scale. See [Positions](#positions). |
 | `angle` | Louver angle. Always `0` on these blinds. |
-| `battery` | Battery percentage, sent as a string. |
+| `battery` | Battery percentage, sent as a string. A newly paired motor can report a placeholder; see [Hub behaviour and quirks](#hub-behaviour-and-quirks). |
 | `Rssi` | Signal strength. Some blinds don't report this field. **[observed]** |
 | `temp` | Motor temperature, °C. |
 | `solar` | Solar charge reading. `65535` (`0xFFFF`) means no reading. **[observed]** |
@@ -510,6 +510,7 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 - **Resyncing wrong positions.** If the reported positions don't match the blinds, send the room's real position as a `level` command with `Lid: 3` (for example `100` if the blinds are closed). The blinds don't move if they're already there, and the hub records the position. **[observed]**
 - **A motor can be missing from a group.** The hub's group data and a motor's actual group membership can disagree. On this hub, Study Right (`ab36`) was listed in the Study's All group (`level[3] == 1`) but ignored `Lid: 3` twice, while it moved for `Lid: 2` (Right) and for the hub's `Favorite`. Re-adding the blind to the room in the Norman app fixed it: on 2026-12-09 a single `Lid: 3` command closed all three Study blinds. **[observed]**
 - **Stale readings.** `solar` is `65535` when there's no reading. Some blinds don't report `Rssi` at all. **[observed]**
+- **A newly paired motor reports placeholder readings.** On 2026-12-09, the two blinds that had just been added or re-added in the app were the only ones with `Rssi` exactly `100`. One reported `battery` `"100"` (Study Right `ab36`) and the other `"0"` (Living Room Middle `6db8`), even though `6db8` was working and moved several times that morning without its battery reading changing. These look like defaults the hub stores at pairing, kept until the motor sends a real status report; what triggers that report is unknown. A `battery` of `"0"` on a blind that still moves is probably one of these placeholders. This integration shows the value as it is, since a flat battery also reads `0`. **[observed] [inferred]**
 
 ---
 
