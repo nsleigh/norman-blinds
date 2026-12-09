@@ -74,7 +74,7 @@ These steps come from Norman's app user guide, the Norman Hub manual and S:CRAFT
 | Action | Result |
 |--------|--------|
 | Press once | Join a remote to the hub (see below). |
-| Hold 3 s (light goes blue), then within 5 s press once | **Manual search** for blinds. The light flashes blue and white, then goes steady white when it's done, after 3–5 minutes. Repeat it if the app doesn't show every blind. |
+| Hold 3 s (light goes blue), then within 5 s press once | **Manual search** for blinds. The light flashes blue and white, then goes steady white when it's done, after 3–5 minutes according to the manual. On this repo's hub it has run for 20 minutes or more. Repeat it if the app doesn't show every blind. |
 | Hold 3 s, then press twice | Switch the hub to its own Wi-Fi access point (AP mode), to join it to a new home network from the app (**Hub Info → Home AP Settings**). |
 | Hold 3 s, then press three times | **Factory reset the hub.** This wipes every room and blind. |
 
@@ -98,7 +98,15 @@ A blind is added to, or removed from, a room's groups with that room's remote. O
 5. Run a manual search on the hub and wait for the steady white light.
 6. In HA, press the blind's **Refresh battery** button. A real battery level, and a signal that isn't exactly 100, mean the hub can hear the motor. A blind that comes back with a new ID appears as a new device. You can then delete the old one from its device page.
 
-If a blind moves but doesn't answer **Refresh battery**, try rebooting its motor first: hold the motor button for 3 seconds to switch it off, then 3 seconds to switch it on. It recalibrates for about 45 seconds. The hub manual also recommends a repeater in every room.
+### A blind that moves but never reports
+
+A motor can carry out commands but never be heard by the hub. In that case **Refresh battery** fails with "didn't answer", its battery and signal stay at the placeholder values a newly paired motor gets (often 0% or 100% battery, signal exactly 100), and the app shows its battery as "?". In order:
+
+1. Reboot the motor: hold its button for 3 seconds to switch it off, then 3 seconds to switch it on. It recalibrates for about 45 seconds.
+2. Check that it's paired to the right groups on the remote (above), then run a manual search.
+3. If other blinds in the same room report fine, range is unlikely, and the motor itself may be faulty: it receives but doesn't send. That's what happened to a newly fitted motor on this repo's hub (see open question 8 in [API.md](API.md#open-questions)). Talk to whoever supplied it before factory-resetting the hub, because a reset won't fix a faulty motor and means setting up every room again. The hub manual recommends a repeater in every room if range really is the problem.
+
+If you remove a blind's record in the app (shutter → Settings → Advanced Settings → **Delete Shutter**), the motor stays paired to the remote, so it still moves with its room. In HA, its entities go unavailable, and you can delete its device from the device page.
 
 ## API
 

@@ -328,7 +328,13 @@ POST /cgi-bin/cgi/setWindowInfo
 
 `total` carries every remaining blind in every room. Only the deleted blind's room actually changed; the others were resent with the same values.
 
-**[observed]** After the delete, `getWindowInfo` listed 5 blinds and the hub no longer knew `43830`. Deleting only removes the hub's record of the blind. The motor stays paired to its remote's groups, so room and group commands still go to it. On 2026-12-09 `ab36` was deleted because a new motor had been fitted in that shutter and its record never answered status requests. A manual search on the hub straight afterwards didn't find the motor (still 5 blinds after the search finished), so a search alone doesn't bring a motor back if the hub can't hear it. **[inferred]** That points to the motor's replies not reaching the hub (radio range; the hub manual recommends a repeater in every room) rather than a stale record.
+**[observed]** After the delete, `getWindowInfo` listed 5 blinds and the hub no longer knew `43830`. Deleting only removes the hub's record of the blind. The motor stays paired to its remote's groups, so room and group commands still go to it. On 2026-12-09 `ab36` was deleted because a new motor had been fitted in that shutter and its record never answered status requests. None of these brought the motor back:
+- three manual searches (one after a hub reboot)
+- operating the blind with the remote during a search
+- putting the motor in pairing mode
+- joining the Study remote to the hub again
+
+The rooms and blinds stayed exactly as they were. See open question 8.
 
 ### getSceneInfo
 
@@ -626,4 +632,10 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response. The app has an **Operation Mode**, which any number of users can be in at once, and an **Edit Mode**, which only one user can be in at a time (needed to edit scenes and schedules). `AdminLogin` is Edit Mode: the app sends it before deleting a shutter (2026-12-09). `admin` in the login response is probably whether someone is already in Edit Mode. **[manual] [app] [inferred]**
 6. **Does `type: "window"` record positions?** `fullclose` does and `Favorite` doesn't (tested 2026-11-04). On 2026-12-09 a `window` command to `100` for a blind already at `100` (stored `37`) was followed by a stored `100`, but it was sent just after a `Lid: 9` close, and another blind's stored position changed at the same time. So that may have been a motor reporting back. Retest on a blind whose stored position is stale, with no other command in the previous two minutes.
 7. **Where is the favourite position stored?** Not in anything the API returns. The hub doesn't record it after a `Favorite` command, nothing in `getRoomInfo` or `getWindowInfo` holds it (`scenes[].Position` is `0` everywhere), and the official app never reads it either. The manuals answer most of this: the favourite is set on the remote ("Setup My Favourite") for each group, and is copied to the hub when the remote joins. So it lives in the remote and the motors, and isn't exposed by the API. An integration has to be told the position (this one has a **Favorite position** option). **[app] [observed] [manual]**
-8. **Why doesn't the Study Right motor answer the hub?** Its record (`ab36`) moved for room and group commands, but a `search` for it timed out (Study Middle, in the same room, answers in about 3 s), and battery checks never replaced its placeholder readings. A new motor had been fitted in that shutter, so the record may have been the old motor's. But after deleting it (see [setWindowInfo](#setwindowinfo)), a manual search didn't find any motor there, so the hub probably can't hear this motor at all. Still to try: reboot the motor and search again, or search with the hub close to the shutter, or add a repeater (the hub manual says every room needs one).
+8. **Why doesn't the Study Right motor answer the hub?** A new motor was fitted in that shutter. It moves for the remote, room commands (`Lid: 3` and `Lid: 9`) and the hub's Favorite. But the hub has never been seen to receive anything from it:
+   - its record (`ab36`) kept the pairing placeholders (`Rssi` `100`)
+   - a `search` for it timed out
+   - battery checks didn't update it
+   - after `Lid: 9` it never reported its position
+
+   After the record was deleted, the hub's searches didn't find it, and re-joining the Study remote didn't help either. Study Left and Middle, in the same window, answer within 3 s, and the blinds have always worked without a repeater, so range is unlikely. **[inferred]** The motor's transmitter is most likely faulty: it receives but doesn't send. A hub factory reset (which once found blinds on this hub when nothing else would) wouldn't fix that. This is unconfirmed until the motor is checked or replaced. Also seen: on this hub a manual search often runs for 20 minutes or more without finishing, against the manual's 3–5 minutes. It may keep looking for a motor it knows of but can't hear. **[observed] [inferred]**
