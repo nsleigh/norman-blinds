@@ -74,9 +74,9 @@ These steps come from Norman's [app user guide](docs/norman-app-user-guide.pdf),
 | Action | Result |
 |--------|--------|
 | Press once | Join a remote to the hub (see below). |
-| Hold 3 s (light goes blue), then within 5 s press once | **Manual search** for blinds. The light flashes blue and white, then goes steady white when it's done, after 3–5 minutes according to the manual. On this repo's hub it has run for 20 minutes or more. Repeat it if the app doesn't show every blind. |
+| Hold 3 s (light goes blue), then within 5 s press and hold for about 1 s | **Manual search** for blinds. The manuals say "press once", but on this repo's hub a quick click isn't enough: the second press has to last about a second. The light flashes blue and white, then goes steady white when it's done, after 3–5 minutes according to the manual. On this repo's hub it has run for 20 minutes or more. Repeat it if the app doesn't show every blind. |
 | Hold 3 s, then press twice | Switch the hub to its own Wi-Fi access point (AP mode), to join it to a new home network from the app (**Hub Info → Home AP Settings**). |
-| Hold 3 s, then press three times | **Factory reset the hub.** This wipes every room and blind. |
+| Hold 3 s, then press three times | **Factory reset the hub.** This wipes every room and blind. Newer Norman and PowerMotion hubs factory-reset when the button is held for 20 seconds instead, so don't hold it that long on any hub by accident. |
 
 On this repo's hub, a factory reset once found the blinds when nothing else would. Try a manual search first.
 
@@ -84,8 +84,9 @@ On this repo's hub, a factory reset once found the blinds when nothing else woul
 
 1. Hold the remote close to the hub. Press the remote's **Reset** hole (on the back) with a paper clip for 1 second. Its white light flashes.
 2. Press the hub's button once. The remote's blue lights flash.
-3. Press the remote's **Up** button once to accept.
-4. Run a manual search on the hub (above).
+3. Press the remote's **Up** button once to accept. The remote's light stays on for 3 seconds when the sync is complete.
+4. Take the remote to the room's shutters and press **☆ (Favorite)** once. The newer Norman and S:CRAFT manuals call this "updating data to all shutters". Your hub's own manual and the app guide leave it out. The shutters may move to their favourite position.
+5. Run a manual search on the hub (above). The app guide recommends having the hub in an open area while it searches.
 
 ### Re-adding a blind
 

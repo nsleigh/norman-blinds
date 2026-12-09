@@ -332,7 +332,7 @@ POST /cgi-bin/cgi/setWindowInfo
 - three manual searches (one after a hub reboot)
 - operating the blind with the remote during a search
 - putting the motor in pairing mode
-- joining the Study remote to the hub again
+- joining the Study remote to the hub again, including the ☆ (Favorite) "update data to all shutters" step from the newer manuals, with the hub moved next to the shutter
 
 The rooms and blinds stayed exactly as they were. See open question 8.
 
