@@ -185,7 +185,7 @@ POST /cgi-bin/cgi/getRoomInfo
             "groupname": ["Left", "Middle", "Right", "All", "group5"],
             "Id": 17488,
             "Name": "Study",
-            "Color": 11,
+            "Color": 12,
             "Style": 13,
             "Sort": 0
         },
@@ -193,7 +193,7 @@ POST /cgi-bin/cgi/getRoomInfo
             "groupname": ["Left", "Middle", "Right", "All", "group5"],
             "Id": 6385,
             "Name": "Living Room",
-            "Color": 8,
+            "Color": 20,
             "Style": 1,
             "Sort": 1
         }
@@ -218,28 +218,28 @@ POST /cgi-bin/cgi/getWindowInfo
 {}
 ```
 
-A single record (`Id 3cce`, Study):
+A single record (`Middle 3cce`, Study, 2026-12-09):
 
 ```json
 {
     "Id": 15566,
-    "Name": "Id 3cce",
+    "Name": "Middle 3cce",
     "Level": 0,
-    "Sort": 0,
+    "Sort": 2,
     "RId": 17488,
     "roomId": 17488,
     "scenes": [{ "Id": 0, "Position": 0, "Angle": 0 }],
     "groupId": 10,
     "level": [0, 1, 0, 1, 0],
-    "levelsort": [0, 1, 0, 1, 0],
-    "battery": "100",
+    "levelsort": [0, 1, 0, 3, 0],
+    "battery": "81",
     "position": 37,
     "angle": 0,
     "model": 1,
-    "Rssi": 65,
-    "temp": 21,
-    "ver": "0.6.8",
-    "solar": 65535,
+    "Rssi": 81,
+    "temp": 16,
+    "ver": "0.6.13",
+    "solar": 582,
     "usb": 0,
     "speed": 0,
     "model_detail": 0
@@ -251,7 +251,7 @@ The wrapper is `{ "totalWindow": 6, "windows": [ … ] }`.
 | Field | Meaning |
 |-------|---------|
 | `Id` | Window (blind) ID. It's the target for `type: "window"` commands. |
-| `Name` | Name set in the app. The default is `Id <last 4 hex digits of the motor ID>`. |
+| `Name` | Name set in the app. The default is `Id <last 4 hex digits of the motor ID>`; the blinds here are renamed, for example `Middle 3cce`. |
 | `RId`, `roomId` | The ID of the blind's room. Both carry the same value. |
 | `Level` | A single number (`0` for every blind here). The reference client sends it as `Lid` in `level` commands, but on this hub `Lid` turned out to be a `groupname` slot, so `Lid: 0` moves only the Left group. Its meaning is unknown; it may number the panel tier on stacked shutters. **[observed] [ref]** |
 | `level` | A 5-element array: which of the room's `groupname` slots this blind belongs to. Confirmed by test: `Lid` 0, 1 and 2 each moved exactly the blinds with that slot set. **[observed]** |
