@@ -123,6 +123,7 @@ def mock_api() -> Generator[MagicMock]:
         patch(f"{base}.async_set_room_position", new_callable=AsyncMock) as set_room,
         patch(f"{base}.async_set_room_preset", new_callable=AsyncMock) as set_preset,
         patch(f"{base}.async_room_favorite", new_callable=AsyncMock) as favorite,
+        patch(f"{base}.async_search_window", new_callable=AsyncMock) as search,
         patch(f"{base}.gateway_info", GATEWAY_INFO),
         # Commands schedule a refresh a few seconds later; don't wait in tests.
         patch("custom_components.norman_blinds.cover.DEFAULT_REFRESH_DELAY", 0),
@@ -136,4 +137,5 @@ def mock_api() -> Generator[MagicMock]:
         api.async_set_room_position = set_room
         api.async_set_room_preset = set_preset
         api.async_room_favorite = favorite
+        api.async_search_window = search
         yield api

@@ -10,6 +10,9 @@ LOGGER = logging.getLogger(__package__)
 
 DEFAULT_SCAN_INTERVAL = timedelta(seconds=30)
 DEFAULT_REQUEST_TIMEOUT = 10
+# A "search" (one blind's status) waits for the motor; the hub gives up after
+# about 9 s and replies {"search": "search timeout"}, so allow longer than that.
+SEARCH_REQUEST_TIMEOUT = 20
 DEFAULT_REFRESH_DELAY = 5  # seconds delay before requesting refresh after a command
 LOGIN_ATTEMPTS = 3  # total login attempts on 5xx/connection/timeout errors
 LOGIN_RETRY_DELAY = 5  # seconds between login attempts

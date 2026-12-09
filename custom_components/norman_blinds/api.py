@@ -11,6 +11,7 @@ from .const import (
     DEFAULT_APP_VERSION,
     FAVORITE_RECORD_DELAY,
     DEFAULT_REQUEST_TIMEOUT,
+    SEARCH_REQUEST_TIMEOUT,
     LOGGER,
     LOGIN_ATTEMPTS,
     LOGIN_ENDPOINT,
@@ -200,6 +201,7 @@ class NormanBlindsApiClient:
         *,
         allow_reauth: bool = True,
         allow_retry: bool = True,
+        timeout: ClientTimeout | None = None,
     ) -> Any:
         """POST to the gateway, refreshing authentication on 401."""
 
@@ -211,7 +213,9 @@ class NormanBlindsApiClient:
             payload or {},
         )
 
-        async with self._session.post(url, json=payload or {}, timeout=self._timeout) as response:
+        async with self._session.post(
+            url, json=payload or {}, timeout=timeout or self._timeout
+        ) as response:
             body_text = await response.text()
             LOGGER.debug(
                 "Response status for %s: %s, headers: %s, body: %s",
@@ -225,7 +229,9 @@ class NormanBlindsApiClient:
                 if not allow_reauth:
                     raise NormanBlindsAuthError("Authentication failed after retry")
                 await self._login(force=True)
-                return await self._request(endpoint, payload, allow_reauth=False, allow_retry=allow_retry)
+                return await self._request(
+                    endpoint, payload, allow_reauth=False, allow_retry=allow_retry, timeout=timeout
+                )
 
             response.raise_for_status()
             try:
@@ -252,6 +258,7 @@ class NormanBlindsApiClient:
                         payload,
                         allow_reauth=False,
                         allow_retry=False,
+                        timeout=timeout,
                     )
                 raise NormanBlindsApiError(f"Gateway returned error code {error_code} for {endpoint}")
 
@@ -269,6 +276,7 @@ class NormanBlindsApiClient:
                             payload,
                             allow_reauth=False,
                             allow_retry=False,
+                            timeout=timeout,
                         )
                     LOGGER.warning(
                         "Gateway rejected command %s with errorCode %s", payload, error_code
@@ -361,6 +369,28 @@ class NormanBlindsApiClient:
         """Cancel every pending favourite record step (e.g. on unload)."""
 
         self._cancel_pending_record()
+
+    async def async_search_window(self, window_id: int | str) -> dict[str, Any]:
+        """Ask one blind for its status (the app's single-blind battery check).
+
+        The motor replies with a getWindowInfo-style record and the hub stores
+        its readings (battery, Rssi, temp, solar). The blind doesn't move, so
+        this doesn't cancel a pending favourite record step.
+        """
+
+        payload: dict[str, Any] = {"type": "search", "id": window_id, "action": 1}
+        data = await self._request(
+            REMOTE_CONTROL_ENDPOINT,
+            payload,
+            timeout=ClientTimeout(total=SEARCH_REQUEST_TIMEOUT),
+        )
+        if isinstance(data, dict) and "search" in data:
+            raise NormanBlindsCommandError(
+                f"The blind didn't answer the hub ({data['search']})"
+            )
+        if not isinstance(data, dict) or "battery" not in data:
+            raise NormanBlindsApiError(f"Unexpected reply to a blind status request: {data}")
+        return data
 
     async def async_set_window_position(self, window_id: int | str, position: int) -> Any:
         """Send a position command to a specific blind."""

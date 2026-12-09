@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import STATE_CLOSED, STATE_OPEN, STATE_UNKNOWN
+from homeassistant.const import STATE_CLOSED, STATE_OPEN, STATE_UNKNOWN, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
@@ -84,8 +84,8 @@ async def test_entities_created(
     assert covers == sorted(
         [STUDY_ROOM, LIVING_ROOM, STUDY_BLIND, "cover.study_id_3ccf", BAY_BLIND]
     )
-    # Three presets per room.
-    assert len(hass.states.async_entity_ids("button")) == 3 * len(ROOMS)
+    # Three presets per room, and a refresh battery button per blind.
+    assert len(hass.states.async_entity_ids("button")) == 3 * len(ROOMS) + len(WINDOWS)
 
 
 async def test_new_blind_added_without_restart(
@@ -560,7 +560,7 @@ async def test_buttons_from_windows_when_no_rooms(
     }
     await setup_integration(hass, config_entry)
 
-    assert len(hass.states.async_entity_ids("button")) == 3 * len(ROOMS)
+    assert len(hass.states.async_entity_ids("button")) == 3 * len(ROOMS) + len(WINDOWS)
     assert hass.states.get("button.study_view").state != "unavailable"
 
 
@@ -671,3 +671,66 @@ async def test_rejected_button_press_is_reported(
 
     with pytest.raises(HomeAssistantError, match="rejected"):
         await press(hass, "button.study_favorite")
+
+
+# --- refresh battery buttons --------------------------------------------------
+
+
+async def test_refresh_battery_button_per_blind(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    registry = er.async_get(hass)
+
+    for window in WINDOWS:
+        entity_id = registry.async_get_entity_id("button", DOMAIN, f"{window['Id']}_refresh_battery")
+        assert entity_id is not None
+        entry = registry.async_get(entity_id)
+        assert entry.entity_category is EntityCategory.DIAGNOSTIC
+        # On the blind's own device, next to its sensors.
+        device = dr.async_get(hass).async_get(entry.device_id)
+        assert (DOMAIN, f"window_{window['Id']}") in device.identifiers
+
+    state = hass.states.get("button.study_id_3cce_refresh_battery")
+    assert state.attributes["friendly_name"] == "Study - Id 3cce Refresh battery"
+
+
+async def test_refresh_battery_asks_the_blind_then_polls(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    polls = mock_api.async_get_combined_state.await_count
+    refreshed = [dict(w) for w in WINDOWS]
+    refreshed[0]["battery"] = "80"
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(windows=refreshed)
+
+    await press(hass, "button.study_id_3cce_refresh_battery")
+
+    mock_api.async_search_window.assert_awaited_once_with(15566)
+    mock_api.async_set_window_position.assert_not_awaited()
+    assert mock_api.async_get_combined_state.await_count == polls + 1
+    assert hass.states.get("sensor.study_id_3cce_battery").state == "80"
+
+
+async def test_refresh_battery_reports_a_blind_that_doesnt_answer(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    mock_api.async_search_window.side_effect = NormanBlindsCommandError(
+        "The blind didn't answer the hub (search timeout)"
+    )
+
+    with pytest.raises(HomeAssistantError, match="didn't answer"):
+        await press(hass, "button.study_id_3cce_refresh_battery")
+
+
+async def test_refresh_battery_unavailable_when_blind_gone(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(windows=WINDOWS[1:])
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert hass.states.get("button.study_id_3cce_refresh_battery").state == "unavailable"

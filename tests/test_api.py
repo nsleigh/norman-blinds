@@ -64,10 +64,12 @@ class FakeSession:
     def __init__(self, responses: dict[str, list[Any]]) -> None:
         self._responses = responses
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.timeouts: list[Any] = []
 
     def post(self, url: str, json: dict[str, Any], timeout: Any = None) -> FakeResponse:
         endpoint = "/" + url.split("/", 3)[3]
         self.calls.append((endpoint, json))
+        self.timeouts.append(timeout)
         queue = self._responses[endpoint]
         answer = queue.pop(0) if len(queue) > 1 else queue[0]
         if isinstance(answer, BaseException):
@@ -448,6 +450,63 @@ async def test_hub_without_hub_id_is_accepted() -> None:
 )
 def test_hub_id_from(info: dict[str, Any], expected: str | None) -> None:
     assert hub_id_from(info) == expected
+
+
+# --- blind status (search) ---------------------------------------------------
+
+SEARCH_REPLY = {**WINDOWS[0], "battery": "80", "Rssi": 86, "groupId": 0, "scenes": []}
+
+
+async def test_search_window_returns_the_motor_record() -> None:
+    client, session = make_client({REMOTE_CONTROL_ENDPOINT: [SEARCH_REPLY]})
+
+    assert await client.async_search_window(15566) == SEARCH_REPLY
+
+    assert session.payloads(REMOTE_CONTROL_ENDPOINT) == [
+        {"type": "search", "id": 15566, "action": 1}
+    ]
+    # Longer than the hub's own ~9 s wait for the motor.
+    assert session.timeouts[-1].total == 20
+
+
+async def test_search_timeout_is_a_command_error() -> None:
+    client, _ = make_client({REMOTE_CONTROL_ENDPOINT: [{"search": "search timeout"}]})
+
+    with pytest.raises(NormanBlindsCommandError, match="didn't answer"):
+        await client.async_search_window(43830)
+
+
+@pytest.mark.parametrize("reply", [{"errorCode": 0}, "OK"])
+async def test_search_unexpected_reply_is_an_error(reply: Any) -> None:
+    client, _ = make_client({REMOTE_CONTROL_ENDPOINT: [reply]})
+
+    with pytest.raises(NormanBlindsApiError):
+        await client.async_search_window(15566)
+
+
+async def test_search_keeps_its_timeout_after_relogin() -> None:
+    client, session = make_client(
+        {REMOTE_CONTROL_ENDPOINT: [FakeResponse(401), SEARCH_REPLY]}
+    )
+
+    await client.async_search_window(15566)
+
+    remote = [
+        timeout
+        for (endpoint, _), timeout in zip(session.calls, session.timeouts)
+        if endpoint == REMOTE_CONTROL_ENDPOINT
+    ]
+    assert [timeout.total for timeout in remote] == [20, 20]
+
+
+async def test_search_doesnt_cancel_a_favorite_record() -> None:
+    client, _ = make_client({})
+    client._cancel_pending_record = MagicMock()  # type: ignore[method-assign]
+    client._session._responses[REMOTE_CONTROL_ENDPOINT] = [SEARCH_REPLY]
+
+    await client.async_search_window(15566)
+
+    client._cancel_pending_record.assert_not_called()
 
 
 # --- rejected commands -------------------------------------------------------

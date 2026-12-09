@@ -435,7 +435,7 @@ In the reply, `groupId` is `0` and `scenes` is empty. The hub copies the reading
 
 **[observed]** `check_battery` moves the blinds; `search` doesn't. After `check_battery` on 2026-12-09, every blind in the checked rooms had closed and the hub reported them all at `100`, including two Living Room blinds that had been at `65`. A `search` for Study Middle left it where it was (`50`, confirmed by looking). So `search` is the safe way to refresh one blind's readings.
 
-**[observed]** A check is the only known way to replace a newly paired motor's placeholder readings; see [Hub behaviour and quirks](#hub-behaviour-and-quirks). This integration doesn't send either command.
+**[observed]** A check is the only known way to replace a newly paired motor's placeholder readings; see [Hub behaviour and quirks](#hub-behaviour-and-quirks). This integration sends `search` from each blind's **Refresh battery** button (from v0.4.1). It never sends `check_battery`, because that moves the blinds.
 
 ---
 

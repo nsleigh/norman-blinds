@@ -6,6 +6,7 @@ from typing import Any
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -18,7 +19,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import NormanBlindsDataUpdateCoordinator
-from .devices import room_device_info
+from .devices import room_device_info, window_device_info
 
 PRESET_BUTTONS: list[ButtonEntityDescription] = [
     ButtonEntityDescription(key="view", translation_key="view"),
@@ -74,6 +75,17 @@ async def async_setup_entry(
                         description=desc,
                     )
                 )
+
+        for item in coordinator.data.get("windows", []):
+            window = item.get("window") or {}
+            window_id = window.get("Id") or window.get("id")
+            if window_id is None:
+                continue
+            room = item.get("room") or {}
+            room_name = item.get("suggested_area") or room.get("Name")
+            local_entities.append(
+                NormanBlindsRefreshBatteryButton(coordinator, window, room_name)
+            )
         return local_entities
 
     entities.extend(_build_entities())
@@ -181,4 +193,54 @@ class NormanBlindsRoomPresetButton(
         """Refresh after a delay so the blinds' new positions show up."""
 
         await asyncio.sleep(delay)
+        await self.coordinator.async_request_refresh()
+
+
+class NormanBlindsRefreshBatteryButton(
+    CoordinatorEntity[NormanBlindsDataUpdateCoordinator], ButtonEntity
+):
+    """Ask one blind for its battery and signal readings (the hub's "search").
+
+    The motor answers within a few seconds and the hub stores its readings, so
+    the next poll picks them up. The blind doesn't move. A motor that doesn't
+    answer makes the hub time out after about 9 s, which is reported as an
+    error.
+    """
+
+    _attr_has_entity_name = False
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self,
+        coordinator: NormanBlindsDataUpdateCoordinator,
+        window: dict[str, Any],
+        room_name: str | None,
+    ) -> None:
+        super().__init__(coordinator)
+        self._window_id = window.get("Id") or window.get("id")
+        window_name = window.get("Name") or f"Blind {self._window_id}"
+        # Same names and device as the blind's sensors (sensor.py).
+        device_name = f"{room_name} - {window_name}" if room_name else window_name
+        self._attr_name = f"{device_name} Refresh battery"
+        self._attr_unique_id = f"{self._window_id}_refresh_battery"
+        self._attr_device_info = window_device_info(
+            {(DOMAIN, f"window_{self._window_id}")}, device_name, coordinator.hub_device_id
+        )
+
+    @property
+    def available(self) -> bool:
+        """Available while the hub still reports the blind."""
+
+        return bool(self.coordinator.last_update_success) and any(
+            ((item.get("window") or {}).get("Id") or (item.get("window") or {}).get("id"))
+            == self._window_id
+            for item in self.coordinator.data.get("windows", [])
+        )
+
+    async def async_press(self, **kwargs: Any) -> None:
+        """Ask the blind for its status, then poll to pick up the new readings."""
+
+        await self.coordinator.async_command(
+            self.coordinator.api.async_search_window(self._window_id)
+        )
         await self.coordinator.async_request_refresh()
