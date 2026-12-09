@@ -67,7 +67,7 @@ The integration identifies the hub by its ID, not its address. If the hub's addr
 
 A Norman hub doesn't hold its own room or group setup. Each room is a Norman Dial remote, and each blind is paired to one or more of the remote's groups (buttons 1–5). When a remote joins the hub, its rooms and groups are copied over. The app can rename rooms and groups but can't change which blinds are in them. To change that, use the remote, then run a manual search so the hub picks it up.
 
-These steps come from Norman's app user guide, the Norman Hub manual and S:CRAFT's PowerMotion manual. See [Where rooms and groups come from](API.md#where-rooms-and-groups-come-from) in API.md for how this maps onto the API.
+These steps come from Norman's [app user guide](docs/norman-app-user-guide.pdf), the [Norman Hub manual](docs/norman-hub-user-manual.pdf) and S:CRAFT's [PowerMotion manual](docs/scraft-powermotion-dial-user-manual.pdf), kept in [docs/](docs/). See [Where rooms and groups come from](API.md#where-rooms-and-groups-come-from) in API.md for how this maps onto the API.
 
 ### Hub button
 

@@ -10,7 +10,7 @@ Each fact is tagged with where it comes from:
 | **[ref]** | Taken from the gen1 client in [Herbertmt978/Norman-HA-Integration](https://github.com/Herbertmt978/Norman-HA-Integration), which talks to the same hub. |
 | **[inferred]** | Worked out from the data here, but not yet confirmed by a test. |
 | **[app]** | Seen in a capture of the official iOS app's traffic to this hub (2026-11-04 and 2026-12-09, via an HTTP proxy). |
-| **[manual]** | From Norman's printed documentation: the *Norman Remote Control APP User Guide* (NMAPP2021V1EN, 2021), the Norman Hub user manual, and S:CRAFT's *PowerMotion User Manual* (2019) for the MS4 motor and Norman Dial remote. |
+| **[manual]** | From Norman's printed documentation, kept in [docs/](docs/): the *Norman Remote Control APP User Guide* ([norman-app-user-guide.pdf](docs/norman-app-user-guide.pdf), NMAPP2021V1EN, 2021), the Norman Hub user manual ([norman-hub-user-manual.pdf](docs/norman-hub-user-manual.pdf)), and S:CRAFT's *PowerMotion User Manual* ([scraft-powermotion-dial-user-manual.pdf](docs/scraft-powermotion-dial-user-manual.pdf), 2019) for the MS4 motor and Norman Dial remote. |
 
 The Gen 2 **ShadeAuto** hub (`com.norman.SmartShutter`) uses a different protocol on port 10123. This document doesn't cover it.
 
