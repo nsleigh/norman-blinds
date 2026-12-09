@@ -385,9 +385,21 @@ Tested on the Living Room on 2026-11-04. The Study never moved, so `id` scopes t
 | `1` | Middle only | Updated |
 | `2` | Right only | Updated |
 | `3` | Whole room (All) | Updated |
-| `9` | Whole room | **Not updated** |
+| `9` | Whole room: every motor in the room, whatever its groups | Only as each motor reports back (see below) |
 
-Use **`Lid: 3`** for a whole room. `Lid: 9` (sent by this integration up to v0.3.7) moves the blinds, but the hub doesn't record the new positions, so `getWindowInfo` keeps reporting the old ones. `Lid: <window Level>` (the reference client's approach) is `0` here, which moves only the Left group.
+**`Lid: 9` is the room's ALL** (retested on the Study on 2026-12-09). It moved all three Study blinds, closing them and then opening them, including Study Right (`ab36`), which doesn't answer status requests. It doesn't depend on which groups the motors are in, so it works on any hub. But the hub doesn't write the commanded position. Each motor's stored `position` changes only when that motor reports back after moving, which can take more than a minute. A motor that doesn't report keeps its old value: **[observed]**
+
+| After `Lid: 9` to `37` | Left `83ee` | Middle `3cce` | Right `ab36` |
+|---|---|---|---|
+| Stored before | `100` | `100` | `100` |
+| 33 s | `37` | `100` | `100` |
+| 94 s | `37` | `37` | `100` (actually open) |
+
+The 2026-11-04 test, which concluded that `Lid: 9` doesn't record positions at all, probably read them before the motors had reported.
+
+**`Lid: 3`** moves remote group 4, which is every blind on this hub (see [Where rooms and groups come from](#where-rooms-and-groups-come-from)). The hub writes the commanded position for every blind in the group straight away, whether or not the motor reports. After `Lid: 3` to `37` on 2026-12-09, all three Study blinds, `ab36` included, read `37` within 3 s. **[observed]**
+
+This integration sends **`Lid: 3`**, which gives immediate, complete positions but relies on group 4 being every blind. `Lid: 9` (sent up to v0.3.7) moves every blind on any hub, but its positions arrive late or, for a silent motor, never. `Lid: <window Level>` (the reference client's approach) is `0` here, which moves only the Left group.
 
 #### Room presets
 
@@ -467,7 +479,7 @@ Confirmed by the `Lid` tests on the Living Room (2026-11-04): **[observed]**
 
 **[manual]** A room is a Norman Dial remote that has joined the hub. Each remote has five groups (buttons 1–5) and an ALL button, and each motor is paired to one or more of the groups on its remote. When a remote joins the hub, its groups and its favourite position are copied to the hub and the room appears in the app. The app can rename rooms and groups but can't change which motors are in a group: that's done on the remote. After a change on the remote, the hub only picks it up from a manual search (see the README's [Linking hub to blinds](README.md#linking-hub-to-blinds)), which takes 3–5 minutes.
 
-**[inferred]** So the five `groupname` slots are the remote's groups 1–5, `level[n]` is "paired to remote group n+1", and `Lid` selects remote group `Lid`+1. On this hub the installer named group 4 "All" and paired every motor to it, which is why `Lid: 3` moves the whole room here. On a hub set up differently, `Lid: 3` would move whichever motors are in group 4, possibly none. The remote's own ALL button isn't a slot. `Lid: 9`, which moved the whole room but didn't update the stored positions (see [Move a room](#move-a-room-position)), may be how the hub sends ALL. Not yet tested.
+**[inferred]** So the five `groupname` slots are the remote's groups 1–5, `level[n]` is "paired to remote group n+1", and `Lid` selects remote group `Lid`+1. On this hub the installer named group 4 "All" and paired every motor to it, which is why `Lid: 3` moves the whole room here. On a hub set up differently, `Lid: 3` would move whichever motors are in group 4, possibly none. The remote's own ALL button isn't a slot: it's `Lid: 9`, which moves every motor in the room whatever its groups (confirmed 2026-12-09, see [Move a room](#move-a-room-position)).
 
 This also explains Study Right (`ab36`) ignoring `Lid: 3` until it was re-added: its motor wasn't paired to remote group 4, whatever the hub's stored `level` said.
 
@@ -542,16 +554,16 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 - **Rapid commands.** The reference client spaces multi-command room moves 1 s apart, for reliability across firmware variants. **[ref]**
 - **The scheduled drops aren't schedules.** This hub has no schedules and no scenes (`getScheduleInfo` and `getSceneInfo` return empty lists), so the 02:10, 02:24 and morning :08 login failures come from the firmware itself. **[app]**
 - **No push.** The hub never pushes state changes. After sending a command, wait about 5 s and then poll `getWindowInfo`. **[observed]**
-- **Positions are the last command, not a measurement.** The blinds don't report where they are. `getWindowInfo.position` is whatever the hub last commanded, and only for commands it records. Moving a blind any other way, such as by hand, leaves the reported position wrong. **[observed]**
+- **Positions are mostly the last command, not a measurement.** `getWindowInfo.position` is usually whatever the hub last commanded, for the commands it records. After some commands (`Lid: 9`), motors report their new position back, but slowly, and a motor that can't reach the hub never does. Moving a blind any other way, such as by hand, leaves the reported position wrong. **[observed]**
 
   | Command | Hub records the new position? |
   |---------|-------------------------------|
   | `level` with `Lid` 0–3 | Yes **[observed]** |
-  | `level` with `Lid: 9` | No **[observed]** |
+  | `level` with `Lid: 9` | Only when each motor reports back, after up to a minute or more; never for a motor that doesn't report **[observed]** |
   | `fullopen` (View) | Yes **[observed]**: `cover.study` changed to open 19 s after View was pressed |
   | `fullclose` (Privacy) | Yes **[observed]**: Living Room stored 50 → 100 |
   | `Favorite` | **No** **[observed]**: blinds moved to favourite, stored positions stayed at 100 |
-  | `window` | Not checked |
+  | `window` | Unclear: see open question 6 |
 
 - **Resyncing wrong positions.** If the reported positions don't match the blinds, send the room's real position as a `level` command with `Lid: 3` (for example `100` if the blinds are closed). The blinds don't move if they're already there, and the hub records the position. **[observed]**
 - **A motor can be missing from a group.** The hub's group data and a motor's actual group membership can disagree. On this hub, Study Right (`ab36`) was listed in the Study's All group (`level[3] == 1`) but ignored `Lid: 3` twice, while it moved for `Lid: 2` (Right) and for the hub's `Favorite`. Re-adding the blind to the room in the Norman app fixed it: on 2026-12-09 a single `Lid: 3` command closed all three Study blinds. **[observed]**
@@ -568,6 +580,6 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 3. **What do `errorCode: -12` and `-13` mean exactly?** The app's error strings would answer this, but the app is iOS-only and App Store builds are encrypted, so they can't be read from the app itself. Capturing the app's plain-HTTP traffic is the way forward.
 4. **Endpoints that aren't documented yet.** The 2026-11-04 capture found `getSceneInfo`, `getScheduleInfo` and `UploadGPS`, and showed the drops aren't caused by schedules. Still not captured: creating a schedule or scene (the record formats), and the hub settings and firmware screens.
 5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response. The app has an **Operation Mode**, which any number of users can be in at once, and an **Edit Mode**, which only one user can be in at a time (needed to edit scenes and schedules). `admin` and `AdminLogin` / `AdminLogout` probably relate to Edit Mode. **[manual] [inferred]**
-6. **Does `type: "window"` record positions?** `fullclose` does and `Favorite` doesn't (tested 2026-11-04). Check by sending it and comparing `getWindowInfo.position` before and after.
+6. **Does `type: "window"` record positions?** `fullclose` does and `Favorite` doesn't (tested 2026-11-04). On 2026-12-09 a `window` command to `100` for a blind already at `100` (stored `37`) was followed by a stored `100`, but it was sent just after a `Lid: 9` close, and another blind's stored position changed at the same time. So that may have been a motor reporting back. Retest on a blind whose stored position is stale, with no other command in the previous two minutes.
 7. **Where is the favourite position stored?** Not in anything the API returns. The hub doesn't record it after a `Favorite` command, nothing in `getRoomInfo` or `getWindowInfo` holds it (`scenes[].Position` is `0` everywhere), and the official app never reads it either. The manuals answer most of this: the favourite is set on the remote ("Setup My Favourite") for each group, and is copied to the hub when the remote joins. So it lives in the remote and the motors, and isn't exposed by the API. An integration has to be told the position (this one has a **Favorite position** option). **[app] [observed] [manual]**
 8. **Why doesn't Study Right (`ab36`) answer status requests?** It moves for room and group commands, but a `search` for it times out (Study Middle, in the same room, answers in about 3 s), and battery checks leave its placeholder readings in place. The motor's commands come from the hub, but its replies apparently don't get back. Things to try, cheapest first: reboot the motor (hold its button 3 s to switch off, 3 s to switch on; it recalibrates for about 45 s), add a repeater near the Study (the hub manual says each room needs one), or re-pair it to the remote (see the README's [Re-adding a blind](README.md#re-adding-a-blind)).
