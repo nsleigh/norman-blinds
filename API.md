@@ -407,7 +407,7 @@ The official app sends `Favorite` **without** an `action` field: `{"type": "Favo
 
 #### Battery check and blind search
 
-The app's battery checks ask the motors to report their status. The hub then stores the motors' new `battery`, `Rssi` and `temp` values, which `getWindowInfo` returns. **[app] [observed]**
+The app's battery checks ask the motors to report their status. The hub then stores the motors' new readings (`battery`, `Rssi`, `temp`, `solar`), which `getWindowInfo` returns. **[app] [observed]**
 
 ```json
 { "type": "check_battery", "action": 1 }
@@ -419,11 +419,21 @@ The app's battery checks ask the motors to report their status. The hub then sto
 |---------|------------|----------|
 | `check_battery`, `action: 1` | Check all | `{"check_battery": "ok"}` |
 | `check_battery`, `action: 2`, `id` = room `Id` | Check one room | `{"check_battery": "ok"}` |
-| `search`, `action: 1`, `id` = window `Id` | Check one blind | `{"search": "search timeout"}` after about 9 s when the motor doesn't answer |
+| `search`, `action: 1`, `id` = window `Id` | Check one blind | The motor's status record (below), or `{"search": "search timeout"}` after about 9 s when the motor doesn't answer |
 
-`action` follows the room presets: `1` means every room and `2` means the room in `id`. `check_battery` is fire-and-forget, like the other commands, so `ok` doesn't mean every motor answered. `search` waits for the one motor's reply. Only the timeout response has been captured so far, so the format of a successful reply is unknown. **[app]**
+`action` follows the room presets: `1` means every room and `2` means the room in `id`. `check_battery` is fire-and-forget, like the other commands, so `ok` doesn't mean every motor answered. **[app]**
 
-**[observed]** These checks move the blinds. After `check_battery` on 2026-12-09, every blind in the checked rooms had closed and the hub reported them all at `100`, including two Living Room blinds that had been at `65`. Whether `search` moves the blind isn't confirmed. Check before sending these from an integration.
+`search` waits for the one motor's reply, which took about 3 s. The reply is a single record in the `getWindowInfo` format, with the motor's live readings (Study Middle `3cce`, 2026-12-09, abridged): **[observed]**
+
+```json
+{ "Id": 15566, "Name": "Middle 3cce", "RId": 17488, "groupId": 0, "scenes": [ ],
+  "level": [0, 1, 0, 1, 0], "battery": "80", "position": 50, "Rssi": 86,
+  "temp": 20, "ver": "0.6.13", "solar": 0, "usb": 0 }
+```
+
+In the reply, `groupId` is `0` and `scenes` is empty. The hub copies the readings into its stored record (`getWindowInfo` then reported `battery` `"80"`, `Rssi` `86`, `temp` `20`, `solar` `0`) but keeps its own `groupId` (`10`) and `scenes`. **[observed]**
+
+**[observed]** `check_battery` moves the blinds; `search` doesn't. After `check_battery` on 2026-12-09, every blind in the checked rooms had closed and the hub reported them all at `100`, including two Living Room blinds that had been at `65`. A `search` for Study Middle left it where it was (`50`, confirmed by looking). So `search` is the safe way to refresh one blind's readings.
 
 **[observed]** A check is the only known way to replace a newly paired motor's placeholder readings; see [Hub behaviour and quirks](#hub-behaviour-and-quirks). This integration doesn't send either command.
 
@@ -545,4 +555,4 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response.
 6. **Does `type: "window"` record positions?** `fullclose` does and `Favorite` doesn't (tested 2026-11-04). Check by sending it and comparing `getWindowInfo.position` before and after.
 7. **Where is the favourite position stored?** Not in anything the API returns. The hub doesn't record it after a `Favorite` command, nothing in `getRoomInfo` or `getWindowInfo` holds it (`scenes[].Position` is `0` everywhere), and the official app never reads it either. It's presumably stored in the motors. An integration has to be told the position (this one has a **Favorite position** option). **[app] [observed]**
-8. **Why doesn't Study Right (`ab36`) answer status requests?** It moves for room and group commands, but a `search` for it times out and battery checks leave its placeholder readings in place. Re-pairing it again, moving it closer to the hub, or checking its battery in person might tell. Also unknown: what a successful `search` reply looks like, and whether `search` moves the blind.
+8. **Why doesn't Study Right (`ab36`) answer status requests?** It moves for room and group commands, but a `search` for it times out (Study Middle, in the same room, answers in about 3 s), and battery checks leave its placeholder readings in place. Re-pairing it again, moving it closer to the hub, or checking its battery in person might tell.
