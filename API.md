@@ -273,12 +273,14 @@ The wrapper is `{ "totalWindow": 6, "windows": [ … ] }`.
 
 | Blind | Room | `Level` | `level` | `groupId` | `levelsort` | Group |
 |-------|------|---------|---------|-----------|-------------|-------|
-| `b8b7` (47287) | Living Room | 0 | `[1,0,0,1,0]` | 9 | `[1,0,0,2,0]` | Left + All |
-| `3182` (12674) | Living Room | 0 | `[0,1,0,1,0]` | 10 | `[0,1,0,1,0]` | Middle + All |
-| `bc0f` (48143) | Living Room | 0 | `[0,0,1,1,0]` | 12 | `[0,0,1,3,0]` | Right + All |
-| `83ee` (33774) | Study | 0 | `[1,0,0,1,0]` | 9 | `[1,0,0,2,0]` | Left + All |
-| `3cce` (15566) | Study | 0 | `[0,1,0,1,0]` | 10 | `[0,1,0,1,0]` | Middle + All |
-| `ab36` (43830) | Study | 0 | `[0,0,1,1,0]` | 12 | `[0,0,1,3,0]` | Right + All |
+| `b8b7` (47287) | Living Room | 0 | `[1,0,0,1,0]` | 9 | `[1,0,0,1,0]` | Left + All |
+| `6db8` (28088) | Living Room | 0 | `[0,1,0,1,0]` | 10 | `[0,1,0,3,0]` | Middle + All |
+| `bc0f` (48143) | Living Room | 0 | `[0,0,1,1,0]` | 12 | `[0,0,1,2,0]` | Right + All |
+| `83ee` (33774) | Study | 0 | `[1,0,0,1,0]` | 9 | `[1,0,0,1,0]` | Left + All |
+| `3cce` (15566) | Study | 0 | `[0,1,0,1,0]` | 10 | `[0,1,0,3,0]` | Middle + All |
+| `ab36` (43830) | Study | 0 | `[0,0,1,1,0]` | 12 | `[0,0,1,2,0]` | Right + All |
+
+As of 2026-12-09, after blinds were re-added in the app. The Living Room's Middle blind used to be `3182` (12674), and the All slot's `levelsort` used to run Left 2, Middle 1, Right 3. It now runs Left 1, Right 2, Middle 3 in both rooms.
 
 ### getSceneInfo
 
@@ -506,7 +508,7 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
   | `window` | Not checked |
 
 - **Resyncing wrong positions.** If the reported positions don't match the blinds, send the room's real position as a `level` command with `Lid: 3` (for example `100` if the blinds are closed). The blinds don't move if they're already there, and the hub records the position. **[observed]**
-- **A motor can be missing from a group.** On this hub, Study Right (`ab36`) is listed in the Study's All group (`level[3] == 1`) but ignored `Lid: 3` twice, while it moved for `Lid: 2` (Right) and for the hub's `Favorite`. So the hub's group data and a motor's actual group membership can disagree. Re-adding the blind to the room in the Norman app should fix it (not yet tried). **[observed]**
+- **A motor can be missing from a group.** The hub's group data and a motor's actual group membership can disagree. On this hub, Study Right (`ab36`) was listed in the Study's All group (`level[3] == 1`) but ignored `Lid: 3` twice, while it moved for `Lid: 2` (Right) and for the hub's `Favorite`. Re-adding the blind to the room in the Norman app fixed it: on 2026-12-09 a single `Lid: 3` command closed all three Study blinds. **[observed]**
 - **Stale readings.** `solar` is `65535` when there's no reading. Some blinds don't report `Rssi` at all. **[observed]**
 
 ---
