@@ -399,7 +399,7 @@ The 2026-11-04 test, which concluded that `Lid: 9` doesn't record positions at a
 
 **`Lid: 3`** moves remote group 4, which is every blind on this hub (see [Where rooms and groups come from](#where-rooms-and-groups-come-from)). The hub writes the commanded position for every blind in the group straight away, whether or not the motor reports. After `Lid: 3` to `37` on 2026-12-09, all three Study blinds, `ab36` included, read `37` within 3 s. **[observed]**
 
-This integration sends **`Lid: 3`**, which gives immediate, complete positions but relies on group 4 being every blind. `Lid: 9` (sent up to v0.3.7) moves every blind on any hub, but its positions arrive late or, for a silent motor, never. `Lid: <window Level>` (the reference client's approach) is `0` here, which moves only the Left group.
+From v0.4.2 this integration picks the `Lid` for each room from the blinds' `level` data. If a group slot contains every blind in the room, it sends that slot (slot 3 if it qualifies, as on this hub), which gives immediate, complete positions. Otherwise it sends `Lid: 9`, which moves every blind on any hub, but whose positions arrive late or, for a silent motor, never. It then also skips the Favorite button's record step, which would only resend the move. With no `level` data it sends `Lid: 3`, as v0.3.8–v0.4.1 always did. Up to v0.3.7 it always sent `Lid: 9`. `Lid: <window Level>` (the reference client's approach) is `0` here, which moves only the Left group.
 
 #### Room presets
 

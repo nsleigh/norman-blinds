@@ -33,11 +33,18 @@ WINDOW_INFO_ENDPOINT = "/cgi-bin/cgi/getWindowInfo"
 REMOTE_CONTROL_ENDPOINT = "/cgi-bin/cgi/RemoteControl"
 
 REMOTE_CONTROL_MODEL = 1
-# "level" commands address one of the room's five groupname slots
-# (0 Left, 1 Middle, 2 Right, 3 All, 4 spare). Slot 3 moves the whole room and
-# updates the hub's stored positions. Lid 9 also moved the room but left the
-# stored positions stale, so HA showed the wrong state.
-ROOM_REMOTE_CONTROL_LID = 3
+# "level" commands address one of the room's five groupname slots, which are the
+# groups 1-5 on the room's Norman Dial remote (Lid = group - 1). A slot that
+# contains every blind in the room moves the whole room, and the hub writes the
+# commanded position for every blind in it straight away. On the author's hub
+# that's slot 3 ("All"), but it depends on how the remote was set up, so the
+# slot is worked out from each blind's "level" membership (room_lid()). When no
+# slot holds every blind, Lid 9 (the remote's ALL) moves the whole room on any
+# hub, but the hub only updates each blind's position when its motor reports
+# back, which takes up to a minute or more, and never for a silent motor. With
+# no group data at all, slot 3 is used, as before v0.4.2.
+ROOM_DEFAULT_LID = 3
+ROOM_ALL_LID = 9
 ALLOWED_POSITIONS: tuple[int, ...] = (100, 81, 65, 50, 37, 25, 12, 0)
 OPEN_POSITION = 37  # hub position that "open" moves to (63% in HA)
 

@@ -16,6 +16,7 @@ from custom_components.norman_blinds.api import (
     NormanBlindsGatewayBusyError,
     NormanBlindsWrongHubError,
     hub_id_from,
+    room_lid,
 )
 from custom_components.norman_blinds.const import (
     LOGIN_ATTEMPTS,
@@ -290,6 +291,76 @@ async def test_room_position_payload_uses_lid_3() -> None:
     assert session.payloads(REMOTE_CONTROL_ENDPOINT) == [
         {"type": "level", "Lid": 3, "id": STUDY_ID, "action": 50, "model": 1}
     ]
+
+
+# This hub: each blind is in Left, Middle or Right, and every blind is in All.
+LEFT, MIDDLE, RIGHT = [1, 0, 0, 1, 0], [0, 1, 0, 1, 0], [0, 0, 1, 1, 0]
+
+
+@pytest.mark.parametrize(
+    ("levels", "lid"),
+    [
+        ([LEFT, MIDDLE, RIGHT], 3),  # slot 3 holds every blind
+        ([LEFT], 3),  # a lone blind: slots 0 and 3 both hold it; prefer 3
+        ([[1, 1, 0, 0, 0], [1, 0, 1, 0, 0]], 0),  # only slot 0 holds both
+        ([[1, 0, 0, 0, 0], [0, 1, 0, 0, 0]], 9),  # no slot holds both: ALL
+        ([LEFT, [0, 0, 0, 0, 0]], 9),  # a blind in no group
+        ([LEFT, None], 3),  # missing group data: as before v0.4.2
+        ([], 3),
+    ],
+)
+def test_room_lid(levels: list[Any], lid: int) -> None:
+    windows = [{"Id": n} if level is None else {"Id": n, "level": level} for n, level in enumerate(levels)]
+    assert room_lid(windows) == lid
+
+
+def _windows_with_levels(study_levels: list[list[int]]) -> list[dict[str, Any]]:
+    """The fixture blinds, with group data; the Study's from study_levels."""
+
+    windows = [dict(window) for window in WINDOWS]
+    study = [window for window in windows if window["RId"] == STUDY_ID]
+    for window, level in zip(study, study_levels, strict=True):
+        window["level"] = level
+    for window in windows:
+        window.setdefault("level", LEFT)
+    return windows
+
+
+async def test_room_position_uses_the_slot_holding_every_blind() -> None:
+    windows = _windows_with_levels([[1, 0, 1, 0, 0], [0, 0, 1, 0, 1]])  # both in slot 2
+    client, session = make_client({WINDOW_INFO_ENDPOINT: [{"totalWindow": 3, "windows": windows}]})
+    await client.async_get_combined_state()
+
+    await client.async_set_room_position(STUDY_ID, 50)
+
+    assert session.payloads(REMOTE_CONTROL_ENDPOINT)[-1]["Lid"] == 2
+
+
+async def test_room_position_without_an_all_slot_uses_lid_9() -> None:
+    windows = _windows_with_levels([[1, 0, 0, 0, 0], [0, 1, 0, 0, 0]])
+    client, session = make_client({WINDOW_INFO_ENDPOINT: [{"totalWindow": 3, "windows": windows}]})
+    await client.async_get_combined_state()
+
+    await client.async_set_room_position(STUDY_ID, 50)
+
+    assert session.payloads(REMOTE_CONTROL_ENDPOINT)[-1] == {
+        "type": "level", "Lid": 9, "id": STUDY_ID, "action": 50, "model": 1
+    }
+
+
+async def test_favorite_not_recorded_without_an_all_slot() -> None:
+    windows = _windows_with_levels([[1, 0, 0, 0, 0], [0, 1, 0, 0, 0]])
+    client, session = make_client({WINDOW_INFO_ENDPOINT: [{"totalWindow": 3, "windows": windows}]})
+    await client.async_get_combined_state()
+
+    await client.async_room_favorite(STUDY_ID, 65, record_delay=0)
+    await _drain()
+
+    # Lid 9 doesn't write positions, so only the hub's Favorite is sent.
+    assert session.payloads(REMOTE_CONTROL_ENDPOINT) == [
+        {"type": "Favorite", "action": 2, "id": STUDY_ID}
+    ]
+    assert client._pending_records == {}
 
 
 @pytest.mark.parametrize("position", [-1, 1, 49, 101])

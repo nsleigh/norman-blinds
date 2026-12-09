@@ -19,7 +19,8 @@ from .const import (
     REMOTE_CONTROL_ENDPOINT,
     REMOTE_CONTROL_MODEL,
     ROOM_PRESETS,
-    ROOM_REMOTE_CONTROL_LID,
+    ROOM_ALL_LID,
+    ROOM_DEFAULT_LID,
     ROOM_INFO_ENDPOINT,
     AUTH_LOGIN_ERROR_CODES,
     WINDOW_INFO_ENDPOINT,
@@ -62,6 +63,9 @@ class NormanBlindsApiClient:
         self.expected_hub_id: str | None = None
         # Delayed "record the favourite position" steps, keyed by room id.
         self._pending_records: dict[str, asyncio.Task[None]] = {}
+        # The Lid that moves each whole room (see room_lid), keyed by room id,
+        # from the last combined state.
+        self._room_lids: dict[str, int] = {}
 
     @property
     def base_url(self) -> str:
@@ -354,7 +358,25 @@ class NormanBlindsApiClient:
                 }
             )
 
+        members: dict[str, list[dict[str, Any]]] = {}
+        for item in combined:
+            window = item["window"]
+            room_id = (
+                window.get("roomId")
+                or window.get("room_id")
+                or window.get("room")
+                or window.get("RId")
+            )
+            if room_id is not None:
+                members.setdefault(str(room_id), []).append(window)
+        self._room_lids = {room_id: room_lid(windows) for room_id, windows in members.items()}
+
         return {"rooms": rooms, "windows": combined}
+
+    def room_lid(self, room_id: int | str) -> int:
+        """Return the Lid that moves the whole room (see room_lid())."""
+
+        return self._room_lids.get(str(room_id), ROOM_DEFAULT_LID)
 
     def _cancel_pending_record(self, room_id: int | str | None = None) -> None:
         """Cancel a pending favourite record step (for one room, or all)."""
@@ -415,7 +437,8 @@ class NormanBlindsApiClient:
     async def async_set_room_position(self, room_id: int | str, position: int) -> Any:
         """Send a position command to all blinds in a room.
 
-        ``Lid`` selects one of the room's ``groupname`` slots; slot 3 is "All".
+        ``Lid`` is the room's group slot that holds every blind, or the
+        remote's ALL (9) when there isn't one; see room_lid().
         """
 
         self._cancel_pending_record(room_id)
@@ -431,7 +454,7 @@ class NormanBlindsApiClient:
 
         payload: dict[str, Any] = {
             "type": "level",
-            "Lid": ROOM_REMOTE_CONTROL_LID,
+            "Lid": self.room_lid(room_id),
             "id": room_id,
             "action": position,
             "model": REMOTE_CONTROL_MODEL,
@@ -477,6 +500,15 @@ class NormanBlindsApiClient:
         result = await self.async_set_room_preset(room_id, "favorite")
         key = str(room_id)
 
+        if self.room_lid(room_id) == ROOM_ALL_LID:
+            # No group slot holds every blind, and Lid 9 doesn't write
+            # positions, so a record step would only resend the move.
+            LOGGER.debug(
+                "Not recording the favourite for room %s: no group holds every blind",
+                room_id,
+            )
+            return result
+
         async def _record() -> None:
             try:
                 await asyncio.sleep(record_delay)
@@ -500,6 +532,26 @@ class NormanBlindsApiClient:
         """Return cached gateway info from login."""
 
         return self._gateway_info
+
+
+def room_lid(windows: list[dict[str, Any]]) -> int:
+    """Return the Lid that moves every blind in a room.
+
+    A blind's "level" lists the room's group slots it's in. A slot holding
+    every blind moves the whole room and makes the hub write the position for
+    all of them: prefer slot 3 ("All" on most hubs), then the lowest. With no
+    such slot, Lid 9 (the remote's ALL) moves every blind, but positions only
+    update as motors report back. Without any group data, slot 3, as before.
+    """
+
+    levels = [window.get("level") for window in windows]
+    if not levels or not all(isinstance(level, list) and level for level in levels):
+        return ROOM_DEFAULT_LID
+    slots = range(min(len(level) for level in levels))
+    shared = [slot for slot in slots if all(level[slot] == 1 for level in levels)]
+    if not shared:
+        return ROOM_ALL_LID
+    return ROOM_DEFAULT_LID if ROOM_DEFAULT_LID in shared else shared[0]
 
 
 def hub_id_from(gateway_info: dict[str, Any]) -> str | None:
