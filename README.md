@@ -65,17 +65,40 @@ The integration identifies the hub by its ID, not its address. If the hub's addr
 
 ## Linking hub to blinds
 
-Process to reset and detect blinds (this worked when other methods didn't):
+A Norman hub doesn't hold its own room or group setup. Each room is a Norman Dial remote, and each blind is paired to one or more of the remote's groups (buttons 1–5). When a remote joins the hub, its rooms and groups are copied over. The app can rename rooms and groups but can't change which blinds are in them. To change that, use the remote, then run a manual search so the hub picks it up.
 
-1. Press and hold the hub's button for 3 seconds to enter user setting mode.
-2. Press it three times: Norman hub factory reset.
+These steps come from Norman's app user guide, the Norman Hub manual and S:CRAFT's PowerMotion manual. See [Where rooms and groups come from](API.md#where-rooms-and-groups-come-from) in API.md for how this maps onto the API.
 
-### Other hub button functions
+### Hub button
 
-After holding the button for 3 seconds to enter user setting mode:
+| Action | Result |
+|--------|--------|
+| Press once | Join a remote to the hub (see below). |
+| Hold 3 s (light goes blue), then within 5 s press once | **Manual search** for blinds. The light flashes blue and white, then goes steady white when it's done, after 3–5 minutes. Repeat it if the app doesn't show every blind. |
+| Hold 3 s, then press twice | Switch the hub to its own Wi-Fi access point (AP mode), to join it to a new home network from the app (**Hub Info → Home AP Settings**). |
+| Hold 3 s, then press three times | **Factory reset the hub.** This wipes every room and blind. |
 
-- Press once: search for shutters.
-- Press twice: switch from station mode to AP mode.
+On this repo's hub, a factory reset once found the blinds when nothing else would. Try a manual search first.
+
+### Joining a remote (a room) to the hub
+
+1. Hold the remote close to the hub. Press the remote's **Reset** hole (on the back) with a paper clip for 1 second. Its white light flashes.
+2. Press the hub's button once. The remote's blue lights flash.
+3. Press the remote's **Up** button once to accept.
+4. Run a manual search on the hub (above).
+
+### Re-adding a blind
+
+A blind is added to, or removed from, a room's groups with that room's remote. On this repo's hub every blind is in its own group (1 Left, 2 Middle or 3 Right) and also in group 4, named "All", which the integration's room covers use.
+
+1. Press the button on the blind's motor once. Its LED blinks and the louvres go horizontal. It waits 60 seconds for the remote.
+2. On the room's remote, hold **SET** for 3 seconds. The middle buttons blink.
+3. Press each group the blind should be in. Each press toggles that group: the louvres move up and down **once** when the blind is now paired to it, and **twice** when it's now unpaired. If you see twice, press the group again.
+4. Hold **SET** for 3 seconds to leave setup mode (or leave the remote for 20 seconds).
+5. Run a manual search on the hub and wait for the steady white light.
+6. In HA, press the blind's **Refresh battery** button. A real battery level, and a signal that isn't exactly 100, mean the hub can hear the motor. A blind that comes back with a new ID appears as a new device. You can then delete the old one from its device page.
+
+If a blind moves but doesn't answer **Refresh battery**, try rebooting its motor first: hold the motor button for 3 seconds to switch it off, then 3 seconds to switch it on. It recalibrates for about 45 seconds. The hub manual also recommends a repeater in every room.
 
 ## API
 

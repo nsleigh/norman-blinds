@@ -10,6 +10,7 @@ Each fact is tagged with where it comes from:
 | **[ref]** | Taken from the gen1 client in [Herbertmt978/Norman-HA-Integration](https://github.com/Herbertmt978/Norman-HA-Integration), which talks to the same hub. |
 | **[inferred]** | Worked out from the data here, but not yet confirmed by a test. |
 | **[app]** | Seen in a capture of the official iOS app's traffic to this hub (2026-11-04 and 2026-12-09, via an HTTP proxy). |
+| **[manual]** | From Norman's printed documentation: the *Norman Remote Control APP User Guide* (NMAPP2021V1EN, 2021), the Norman Hub user manual, and S:CRAFT's *PowerMotion User Manual* (2019) for the MS4 motor and Norman Dial remote. |
 
 The Gen 2 **ShadeAuto** hub (`com.norman.SmartShutter`) uses a different protocol on port 10123. This document doesn't cover it.
 
@@ -48,6 +49,9 @@ The Gen 2 **ShadeAuto** hub (`com.norman.SmartShutter`) uses a different protoco
 | API base | `http://<hub>/cgi-bin/cgi/<Endpoint>` on port 80. **[observed]** |
 | Discovery | mDNS `_http._tcp.local`, instance `NORMANHUB_<last 6 MAC hex digits>`, port 80. **[observed]** |
 | Other open ports | TCP 53 (doesn't answer DNS), 111 (rpcbind, nothing registered), 199 (SMUX), and UDP 161 (SNMP, `public` community, `system` view only). None of these is part of the API. **[observed]** |
+| Radio | The hub talks to the motors and remotes on a proprietary 2.4 GHz radio. The manual says each room needs a repeater, plus one by the stairs to reach another floor. **[manual]** |
+| Network | Ethernet (recommended) or 2.4 GHz Wi-Fi. With neither set up, the hub runs its own access point: `MBAHUB_<last 6 MAC digits>` with password `qwertyuiop` in the hub manual, `NORMANHUB_…` with `norman1974` in the app guide. The app's **Hub Info → Home AP Settings** joins it to home Wi-Fi. **[manual]** |
+| Power | 5 V 1 A over micro-USB, under 1.5 W. **[manual]** |
 | Official app | iOS **Norman remote control**, bundle `com.norman.SmartShutterControlPlus`, v2.11.21, last updated 2023-01-03. There was never an Android build. It sends `User-Agent: SmartShutterControl/103 CFNetwork/… Darwin/…`. **[observed] [app]** |
 
 The integration only needs TCP 80.
@@ -435,6 +439,8 @@ In the reply, `groupId` is `0` and `scenes` is empty. The hub copies the reading
 
 **[observed]** `check_battery` moves the blinds; `search` doesn't. After `check_battery` on 2026-12-09, every blind in the checked rooms had closed and the hub reported them all at `100`, including two Living Room blinds that had been at `65`. A `search` for Study Middle left it where it was (`50`, confirmed by looking). So `search` is the safe way to refresh one blind's readings.
 
+**[manual]** The app guide says the same: during a check "the window covering will raise or tilt down automatically". When it connects, the app warns about motors below 20% battery or with a weak signal.
+
 **[observed]** A check is the only known way to replace a newly paired motor's placeholder readings; see [Hub behaviour and quirks](#hub-behaviour-and-quirks). This integration sends `search` from each blind's **Refresh battery** button (from v0.4.1). It never sends `check_battery`, because that moves the blinds.
 
 ---
@@ -456,6 +462,14 @@ Confirmed by the `Lid` tests on the Living Room (2026-11-04): **[observed]**
 - Each room has five group slots: `Left`, `Middle`, `Right`, `All`, `group5`.
 - Every blind is in exactly one of Left, Middle or Right, and also in **All** (slot 3).
 - The slot numbers are what `Lid` selects in `level` commands (`0` Left … `3` All).
+
+### Where rooms and groups come from
+
+**[manual]** A room is a Norman Dial remote that has joined the hub. Each remote has five groups (buttons 1–5) and an ALL button, and each motor is paired to one or more of the groups on its remote. When a remote joins the hub, its groups and its favourite position are copied to the hub and the room appears in the app. The app can rename rooms and groups but can't change which motors are in a group: that's done on the remote. After a change on the remote, the hub only picks it up from a manual search (see the README's [Linking hub to blinds](README.md#linking-hub-to-blinds)), which takes 3–5 minutes.
+
+**[inferred]** So the five `groupname` slots are the remote's groups 1–5, `level[n]` is "paired to remote group n+1", and `Lid` selects remote group `Lid`+1. On this hub the installer named group 4 "All" and paired every motor to it, which is why `Lid: 3` moves the whole room here. On a hub set up differently, `Lid: 3` would move whichever motors are in group 4, possibly none. The remote's own ALL button isn't a slot. `Lid: 9`, which moved the whole room but didn't update the stored positions (see [Move a room](#move-a-room-position)), may be how the hub sends ALL. Not yet tested.
+
+This also explains Study Right (`ab36`) ignoring `Lid: 3` until it was re-added: its motor wasn't paired to remote group 4, whatever the hub's stored `level` said.
 
 Inferred from the 6 blinds on this hub, not tested: **[inferred]**
 
@@ -541,6 +555,7 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 
 - **Resyncing wrong positions.** If the reported positions don't match the blinds, send the room's real position as a `level` command with `Lid: 3` (for example `100` if the blinds are closed). The blinds don't move if they're already there, and the hub records the position. **[observed]**
 - **A motor can be missing from a group.** The hub's group data and a motor's actual group membership can disagree. On this hub, Study Right (`ab36`) was listed in the Study's All group (`level[3] == 1`) but ignored `Lid: 3` twice, while it moved for `Lid: 2` (Right) and for the hub's `Favorite`. Re-adding the blind to the room in the Norman app fixed it: on 2026-12-09 a single `Lid: 3` command closed all three Study blinds. **[observed]**
+- **Motors protect themselves from heat.** Above 60 °C an MS4 motor opens its louvres by itself to cool down, so a blind can move without a command. The `temp` field is the motor temperature. **[manual]**
 - **Stale readings.** `solar` is `65535` when there's no reading. Some blinds don't report `Rssi` at all. **[observed]**
 - **A newly paired motor reports placeholder readings until it answers a battery check.** On 2026-12-09, the two blinds that had just been added or re-added in the app were the only ones with `Rssi` exactly `100`. One reported `battery` `"100"` (Study Right `ab36`) and the other `"0"` (Living Room Middle `6db8`). The app showed `0%` for both. `6db8` was working and moved several times that morning without its reading changing, so moving a blind doesn't refresh it. A [battery check](#battery-check-and-blind-search) does: afterwards `6db8` reported `battery` `"89"`, then `"90"`, with `Rssi` around `62`, and the other blinds' readings changed slightly. `ab36` still reported `100` and `100` after two checks of all blinds and a check of the Study, and a `search` for it returned `search timeout`. So `ab36` carries out commands but doesn't answer status requests, and its readings stay at the placeholders. A `battery` of `"0"` on a blind that still moves is probably a placeholder, but this integration shows the value as it is, since a flat battery also reads `0`. **[observed] [app]**
 
@@ -552,7 +567,7 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 2. **Per-group entities.** Because `Lid` 0–2 move a single group, Left, Middle and Right could each become their own entity, without needing `type: "window"`.
 3. **What do `errorCode: -12` and `-13` mean exactly?** The app's error strings would answer this, but the app is iOS-only and App Store builds are encrypted, so they can't be read from the app itself. Capturing the app's plain-HTTP traffic is the way forward.
 4. **Endpoints that aren't documented yet.** The 2026-11-04 capture found `getSceneInfo`, `getScheduleInfo` and `UploadGPS`, and showed the drops aren't caused by schedules. Still not captured: creating a schedule or scene (the record formats), and the hub settings and firmware screens.
-5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response.
+5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response. The app has an **Operation Mode**, which any number of users can be in at once, and an **Edit Mode**, which only one user can be in at a time (needed to edit scenes and schedules). `admin` and `AdminLogin` / `AdminLogout` probably relate to Edit Mode. **[manual] [inferred]**
 6. **Does `type: "window"` record positions?** `fullclose` does and `Favorite` doesn't (tested 2026-11-04). Check by sending it and comparing `getWindowInfo.position` before and after.
-7. **Where is the favourite position stored?** Not in anything the API returns. The hub doesn't record it after a `Favorite` command, nothing in `getRoomInfo` or `getWindowInfo` holds it (`scenes[].Position` is `0` everywhere), and the official app never reads it either. It's presumably stored in the motors. An integration has to be told the position (this one has a **Favorite position** option). **[app] [observed]**
-8. **Why doesn't Study Right (`ab36`) answer status requests?** It moves for room and group commands, but a `search` for it times out (Study Middle, in the same room, answers in about 3 s), and battery checks leave its placeholder readings in place. Re-pairing it again, moving it closer to the hub, or checking its battery in person might tell.
+7. **Where is the favourite position stored?** Not in anything the API returns. The hub doesn't record it after a `Favorite` command, nothing in `getRoomInfo` or `getWindowInfo` holds it (`scenes[].Position` is `0` everywhere), and the official app never reads it either. The manuals answer most of this: the favourite is set on the remote ("Setup My Favourite") for each group, and is copied to the hub when the remote joins. So it lives in the remote and the motors, and isn't exposed by the API. An integration has to be told the position (this one has a **Favorite position** option). **[app] [observed] [manual]**
+8. **Why doesn't Study Right (`ab36`) answer status requests?** It moves for room and group commands, but a `search` for it times out (Study Middle, in the same room, answers in about 3 s), and battery checks leave its placeholder readings in place. The motor's commands come from the hub, but its replies apparently don't get back. Things to try, cheapest first: reboot the motor (hold its button 3 s to switch off, 3 s to switch on; it recalibrates for about 45 s), add a repeater near the Study (the hub manual says each room needs one), or re-pair it to the remote (see the README's [Re-adding a blind](README.md#re-adding-a-blind)).
