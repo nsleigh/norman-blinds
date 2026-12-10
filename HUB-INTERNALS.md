@@ -199,3 +199,21 @@ This is the hub's own data proving why `Style` can't drive tilt detection, and w
 manual `tilt_rooms` option exists (see [CLAUDE.md](CLAUDE.md)). Every blind also reports
 `angle: 0`; tilt state is carried in `position`, which the entity layer converts
 (HA tilt = 100 − hub position).
+
+---
+
+## Odds and ends
+
+- **Build dates.** The base OS image (`/etc/version`) is `20190719094237` → 2019-07-19.
+  The `cmd_agent` on top of it is a 2022-07-13 build, delivered by OTA — so the running
+  system is a 2022 application over a 2019 Yocto/Freescale rootfs.
+- **Leftover developer OTA tool.** `/usr/bin/offline_OTA.sh` `ftpget`s the nRF52832
+  firmware images from a hardcoded dev-LAN address (`192.168.86.125`, a Google Wifi
+  subnet) over plain FTP — i.e. firmware was side-loaded from a developer's machine during
+  development. It's dormant on a deployed hub but shows the hub can flash radio firmware
+  pulled over FTP, not only from the cloud.
+- **`unit_tests/` (27 MB)** is the stock NXP i.MX BSP test suite (`mxc_*` V4L2/VPU/UART/
+  sound tests and sample media), not Norman code. Ignore it.
+- The one layer still undocumented is the `cmd_agent` ↔ nRF52832 **UART protocol** (message
+  types like `0x92` for reset, plus the `UCMD_*` family) — the transport beneath the HTTP
+  API. The integration never touches it, so it's left unmapped.
