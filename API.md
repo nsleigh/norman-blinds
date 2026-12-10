@@ -35,6 +35,7 @@ For what serves this API inside the hub — the Linux board, Cherokee, the `cmd_
   - [getScheduleInfo](#getscheduleinfo)
   - [UploadGPS](#uploadgps)
   - [RemoteControl](#remotecontrol)
+  - [Other endpoints in the firmware](#other-endpoints-in-the-firmware)
 - [Data model: rooms, groups, levels](#data-model-rooms-groups-levels)
 - [Positions](#positions)
 - [Room styles](#room-styles)
@@ -110,7 +111,7 @@ Content-Type: application/json
 | Field | Notes |
 |-------|-------|
 | `password` | `123456789` on every hub seen so far. It doesn't appear to be configurable. **[observed]** |
-| `app_version` | The hub accepts several values (for example `2.10.0`, `2.11`, `2.11.21`). `2.11.21` matches the current app. **[observed]** |
+| `app_version` | The hub accepts several values (for example `2.10.0`, `2.11`, `2.11.21`). `2.11.21` matches the current app. It is effectively required: a login that omits `app_version` is rejected with `errorCode: -13`, even with the correct password (reproduced 2026-12-10). **[observed]** |
 
 **Success** (`200`, with no `errorCode` or `errorCode: 0`):
 
@@ -148,7 +149,7 @@ Content-Type: application/json
 | HTTP `500` | The hub is busy with a scheduled job, or its CGI service is stuck. | Retry. The reference client sends a logout first to clear the dead session. **[observed] [ref]** |
 | `200` + `errorCode: -15` | The hub is busy (scheduled job). | Retry. It clears by itself. **[observed]** |
 | `200` + `errorCode: -12` | The hub is stuck. Seen on 2026-10-18; a reload didn't clear it. | Power-cycle the hub. **[observed]** |
-| `200` + `errorCode: -13` | Password or session rejected. | Treat as an auth failure. **[ref]** |
+| `200` + `errorCode: -13` | Password or session rejected, or the login omitted `app_version`. | Treat as an auth failure. **[ref] [observed]** |
 
 ### GatewayLogout
 
@@ -550,6 +551,26 @@ In the reply, `groupId` is `0` and `scenes` is empty. The hub copies the reading
 
 **[observed]** A check is the only known way to replace a newly paired motor's placeholder readings; see [Hub behaviour and quirks](#hub-behaviour-and-quirks). This integration sends `search` from each blind's **Refresh battery** button (from v0.4.1). It never sends `check_battery`, because that moves the blinds.
 
+### Other endpoints in the firmware
+
+The hub program (`/usr/bin/cmd_agent`, see [HUB-INTERNALS.md](HUB-INTERNALS.md)) contains
+strings for many more `/cgi-bin/cgi/` paths than the app uses, most tied to firmware OTA
+and device setup: `getUID`, `getUIdInfo`, `GOCHECK`, `Extrafunction`, `reset_gateway`,
+`WIFISetting`, `getSceneInfo`-style helpers, and the OTA set (`FWversion`, `FirmwareUrl`,
+`FirmwareFile`, `FwBin_enc`, `FWOTA`, `get_firmware`, `roll_back`). They are not needed by
+this integration and are not all live routes.
+
+Three were probed directly (2026-12-10, firmware `2.0.7.15`): **`getUID`**, **`getUIdInfo`**
+and **`GOCHECK`** each return **HTTP 500** (a Cherokee error page, not a JSON reply) — by
+`GET` or `POST`, with or without a body, before and after `AdminLogin` — while a normal
+endpoint on the same session (`getRoomInfo`) returns JSON. So on this firmware these three
+are referenced in the binary but not functional routes; treat them as not callable unless a
+future firmware wires them up. The names suggest a device-UID lookup and a check/trigger,
+likely used only by factory or "engineering" tooling. No hub endpoint is password-gated
+beyond [`GatewayLogin`](#gatewaylogin); [`AdminLogin`](#adminlogin--adminlogout) ("Edit
+Mode") takes an empty body. Any "engineering mode" in the app is therefore an app-side gate,
+not a separate hub credential. **[observed]**
+
 ---
 
 ## Data model: rooms, groups, levels
@@ -634,7 +655,7 @@ This integration shows covers in tilt rooms as tilt in HA rather than position: 
 | HTTP `500` | `GatewayLogin` | Busy (scheduled job) or stuck CGI. | Retry up to 3 times, 5 s apart. If it persists, the hub needs a restart. **[observed] [ref]** |
 | `{"error": -2}` with HTTP `200` | data endpoints | Session expired, reported without a 401. | Force a new login and retry once. **[observed]** |
 | `errorCode: -12` | `GatewayLogin` | Stuck. A reload doesn't clear it. | Power-cycle the hub. **[observed]** |
-| `errorCode: -13` | any request | Password or session rejected. | On login, treat as an auth failure. On a session request, log in again. **[ref]** |
+| `errorCode: -13` | any request | Password or session rejected. On `GatewayLogin`, also returned when `app_version` is omitted. | On login, treat as an auth failure. On a session request, log in again. **[ref] [observed]** |
 | `errorCode: -15` | `GatewayLogin` | Busy (scheduled job). | Transient: retry. **[observed]** |
 | other nonzero `errorCode` | `RemoteControl` | Command rejected. | Report the failure. **[ref]** |
 
@@ -674,7 +695,7 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 
 1. **Resolved (2026-11-04):** `Lid` in `type: "level"` is the `groupname` slot (`0` Left, `1` Middle, `2` Right, `3` All). See [Move a room](#move-a-room-position).
 2. **Per-group entities.** Because `Lid` 0–2 move a single group, Left, Middle and Right could each become their own entity, without needing `type: "window"`.
-3. **What do `errorCode: -12` and `-13` mean exactly?** The app's error strings would answer this, but the app is iOS-only and App Store builds are encrypted, so they can't be read from the app itself. Capturing the app's plain-HTTP traffic is the way forward.
+3. **What do `errorCode: -12` and `-13` mean exactly?** The app's error strings would answer this, but the app is iOS-only and App Store builds are encrypted, so they can't be read from the app itself. Capturing the app's plain-HTTP traffic is the way forward. Partly answered for `-13`: a `GatewayLogin` that omits `app_version` returns `-13` even with the correct password (2026-12-10), so `-13` covers a malformed login as well as a wrong password or a rejected session.
 4. **Endpoints that aren't documented yet.** The 2026-11-04 capture found `getSceneInfo`, `getScheduleInfo` and `UploadGPS`, and showed the drops aren't caused by schedules. Still not captured: creating a schedule or scene (the record formats), and the hub settings and firmware screens.
 5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response. The app has an **Operation Mode**, which any number of users can be in at once, and an **Edit Mode**, which only one user can be in at a time (needed to edit scenes and schedules). `AdminLogin` is Edit Mode: the app sends it before deleting a shutter (2026-12-09). `admin` in the login response is probably whether someone is already in Edit Mode. **[manual] [app] [inferred]**
 6. **Does `type: "window"` record positions?** `fullclose` does and `Favorite` doesn't (tested 2026-11-04). On 2026-12-09 a `window` command to `100` for a blind already at `100` (stored `37`) was followed by a stored `100`, but it was sent just after a `Lid: 9` close, and another blind's stored position changed at the same time. So that may have been a motor reporting back. Retest on a blind whose stored position is stale, with no other command in the previous two minutes.
