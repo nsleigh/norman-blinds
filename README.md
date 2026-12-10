@@ -27,7 +27,10 @@ Also see https://github.com/Herbertmt978/Norman-HA-Integration for an alternativ
 - **View, Privacy and Favorite buttons for each room**, the same presets as the Norman app.
 - **Diagnostic sensors for each blind**: battery, position, signal strength, temperature, solar, USB power, firmware version and model. Some are disabled by default, and a sensor isn't created if the blind doesn't report that value.
 - **A Refresh battery button for each blind**, which asks the blind for new battery and signal readings, like the single-blind battery check in the Norman app. The blind doesn't move. A newly paired blind reports placeholder readings (often 0% or 100% battery) until it's checked. If the blind doesn't answer, the button reports an error after about 10 seconds.
-- **Options** (**Settings → Devices & services → Norman Blinds → Configure**): the tilt rooms (above), and the Favorite position, which sets the position HA records after the Favorite button. See [Room presets](API.md#room-presets) in API.md.
+- **A Responding sensor for each blind** (diagnostic, connectivity): on when the blind answered its last check, off when it didn't, unknown until it's been checked. A blind that doesn't answer also gets a **repair** under **Settings → Repairs**, which goes away once it answers. A motor can carry on moving while the hub can't hear it, and its battery and signal then just stay at what the hub last stored, so this is the only sign.
+- **An optional daily check**: at 03:30 each day, the integration asks every blind for its readings, one at a time, 30 seconds apart. The blinds don't move. This keeps battery levels current and catches a blind the hub can't hear within a day. Turn it on under **Daily blind check** in **Configure**.
+- **A repair when the hub suddenly reports nothing.** If a hub that had blinds reports no rooms or blinds (which is what a factory reset looks like), a repair explains how to join a remote and search again. The rooms and blinds come back with their old IDs, and the repair goes away.
+- **Options** (**Settings → Devices & services → Norman Blinds → Configure**): the tilt rooms (above), the daily blind check (above), and the Favorite position, which sets the position HA records after the Favorite button. See [Room presets](API.md#room-presets) in API.md.
 
 New blinds and rooms added to the hub show up in HA without a restart.
 
@@ -102,7 +105,7 @@ A blind is added to, or removed from, a room's groups with that room's remote. O
 
 ### A blind that moves but never reports
 
-A motor can carry out commands but never be heard by the hub. In that case **Refresh battery** fails with "didn't answer", its battery and signal stay at the placeholder values a newly paired motor gets (often 0% or 100% battery, signal exactly 100), and the app shows its battery as "?". In order:
+A motor can carry out commands but never be heard by the hub. In that case **Refresh battery** fails with "didn't answer", its **Responding** sensor goes off and a repair appears, its battery and signal stay at the placeholder values a newly paired motor gets (often 0% or 100% battery, signal exactly 100), and the app shows its battery as "?". In order:
 
 1. Reboot the motor: hold its button for 3 seconds to switch it off, then 3 seconds to switch it on. It recalibrates for about 45 seconds.
 2. Check that it's paired to the right groups on the remote (above), then run a manual search.

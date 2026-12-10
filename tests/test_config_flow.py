@@ -12,6 +12,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.norman_blinds.api import NormanBlindsApiError, NormanBlindsAuthError
 from custom_components.norman_blinds.const import (
+    CONF_DAILY_CHECK,
     CONF_FAVORITE_POSITION,
     CONF_TILT_ROOMS,
     CONF_HOST,
@@ -181,7 +182,7 @@ async def test_options_flow_sets_favorite_position(
         result["flow_id"], {CONF_FAVORITE_POSITION: "50"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert config_entry.options == {CONF_FAVORITE_POSITION: 50}
+    assert config_entry.options == {CONF_FAVORITE_POSITION: 50, CONF_DAILY_CHECK: False}
 
 
 async def test_options_flow_keeps_tilt_rooms_when_not_loaded(
@@ -199,7 +200,23 @@ async def test_options_flow_keeps_tilt_rooms_when_not_loaded(
         result["flow_id"], {CONF_FAVORITE_POSITION: "50"}
     )
     # ...and the saved choice is kept.
-    assert config_entry.options == {CONF_FAVORITE_POSITION: 50, CONF_TILT_ROOMS: ["1"]}
+    assert config_entry.options == {
+        CONF_FAVORITE_POSITION: 50,
+        CONF_DAILY_CHECK: False,
+        CONF_TILT_ROOMS: ["1"],
+    }
+
+
+async def test_options_flow_turns_on_daily_check(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    config_entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_FAVORITE_POSITION: "65", CONF_DAILY_CHECK: True}
+    )
+    assert config_entry.options[CONF_DAILY_CHECK] is True
 
 
 async def test_reauth_refuses_a_different_hub(

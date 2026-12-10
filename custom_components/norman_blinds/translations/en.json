@@ -55,12 +55,23 @@
     "step": {
       "init": {
         "title": "Norman Blinds options",
-        "description": "Favorite position: the position the room Favorite buttons record. A Favorite press sends the hub's own Favorite (each blind goes to the favourite stored in its motor), then about 20 seconds later records this position so HA shows where the blinds are. Set it to match your favourite in the Norman app, or blinds that respond to room position commands will move to this value instead.\n\nTilt rooms: rooms with tilt shutters, whose louvres are open in the middle of the travel and closed at both ends. Their covers show tilt (open is 63%; 0% and 100% are both closed) instead of a position.",
+        "description": "Favorite position: the position the room Favorite buttons record. A Favorite press sends the hub's own Favorite (each blind goes to the favourite stored in its motor), then about 20 seconds later records this position so HA shows where the blinds are. Set it to match your favourite in the Norman app, or blinds that respond to room position commands will move to this value instead.\n\nTilt rooms: rooms with tilt shutters, whose louvres are open in the middle of the travel and closed at both ends. Their covers show tilt (open is 63%; 0% and 100% are both closed) instead of a position.\n\nDaily blind check: at 03:30 each day, ask every blind for its battery and signal readings, one at a time. The blinds don't move. This keeps battery levels current and shows a blind the hub can't hear as not responding (with a repair). Each blind's Refresh battery button does the same for one blind at any time.",
         "data": {
           "favorite_position": "Favorite position",
-          "tilt_rooms": "Tilt rooms"
+          "tilt_rooms": "Tilt rooms",
+          "daily_check": "Daily blind check"
         }
       }
+    }
+  },
+  "issues": {
+    "blind_not_responding": {
+      "title": "{name} isn't answering the hub",
+      "description": "The hub asked {name} for its status and the motor didn't answer. It may still move, but its battery, signal and position in Home Assistant are whatever the hub last heard, which may be out of date.\n\nTry, in order: reboot the motor (hold its button 3 seconds off, 3 seconds on), check it's paired to the right groups on its remote, then run a manual search on the hub. Press the blind's Refresh battery button to check again; this repair goes away once it answers."
+    },
+    "hub_empty": {
+      "title": "The Norman hub reports no rooms or blinds",
+      "description": "The hub at {host} used to report blinds but now reports none, so every Norman Blinds entity is unavailable. This is what the hub looks like after a factory reset.\n\nTo set it up again, hold a room's remote next to the hub: press the remote's Reset hole for 1 second, press the hub's button once, then press ☆ (Favorite) on the remote. Then run a manual search: hold the hub's button 3 seconds until the light is blue, then press and hold it for about 1 second. The rooms and blinds come back with their old IDs, so Home Assistant picks them up again by itself, and this repair goes away."
     }
   }
 }

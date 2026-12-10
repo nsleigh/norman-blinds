@@ -12,6 +12,7 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -29,6 +30,7 @@ from .api import (
 )
 from .const import (
     ALLOWED_POSITIONS,
+    CONF_DAILY_CHECK,
     CONF_FAVORITE_POSITION,
     CONF_TILT_ROOMS,
     DEFAULT_FAVORITE_POSITION,
@@ -228,7 +230,8 @@ class NormanBlindsOptionsFlow(OptionsFlow):
 
         if user_input is not None:
             data: dict[str, Any] = {
-                CONF_FAVORITE_POSITION: int(user_input[CONF_FAVORITE_POSITION])
+                CONF_FAVORITE_POSITION: int(user_input[CONF_FAVORITE_POSITION]),
+                CONF_DAILY_CHECK: bool(user_input.get(CONF_DAILY_CHECK, False)),
             }
             if rooms:
                 data[CONF_TILT_ROOMS] = sorted(user_input.get(CONF_TILT_ROOMS, []))
@@ -245,7 +248,10 @@ class NormanBlindsOptionsFlow(OptionsFlow):
         schema: dict[Any, Any] = {
             vol.Required(CONF_FAVORITE_POSITION, default=str(current)): SelectSelector(
                 SelectSelectorConfig(options=positions, mode=SelectSelectorMode.DROPDOWN)
-            )
+            ),
+            vol.Required(
+                CONF_DAILY_CHECK, default=bool(options.get(CONF_DAILY_CHECK, False))
+            ): BooleanSelector(),
         }
         if rooms:
             # Only offer rooms the hub reports; the hub may return the same

@@ -1,26 +1,43 @@
 """Tests for setup, unload and the cover, sensor and button entities."""
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_CLOSED, STATE_OPEN, STATE_UNKNOWN, EntityCategory
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr, entity_registry as er
-from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    mock_restore_cache,
+)
 
 from custom_components.norman_blinds import async_remove_config_entry_device
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.norman_blinds.const import CONF_FAVORITE_POSITION, CONF_TILT_ROOMS, DOMAIN
+from custom_components.norman_blinds.const import (
+    CONF_DAILY_CHECK,
+    CONF_FAVORITE_POSITION,
+    CONF_TILT_ROOMS,
+    DOMAIN,
+)
 
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.norman_blinds.api import (
     NormanBlindsCommandError,
+    NormanBlindsGatewayBusyError,
+    NormanBlindsNoAnswerError,
     NormanBlindsWrongHubError,
 )
 
@@ -716,12 +733,15 @@ async def test_refresh_battery_reports_a_blind_that_doesnt_answer(
     hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
 ) -> None:
     await setup_integration(hass, config_entry)
-    mock_api.async_search_window.side_effect = NormanBlindsCommandError(
+    mock_api.async_search_window.side_effect = NormanBlindsNoAnswerError(
         "The blind didn't answer the hub (search timeout)"
     )
 
     with pytest.raises(HomeAssistantError, match="didn't answer"):
         await press(hass, "button.study_id_3cce_refresh_battery")
+    await hass.async_block_till_done()
+
+    assert hass.states.get(STUDY_RESPONDING).state == "off"
 
 
 async def test_refresh_battery_unavailable_when_blind_gone(
@@ -734,3 +754,175 @@ async def test_refresh_battery_unavailable_when_blind_gone(
     await hass.async_block_till_done()
 
     assert hass.states.get("button.study_id_3cce_refresh_battery").state == "unavailable"
+
+
+# --- responding sensors, repairs and the daily check -------------------------
+
+STUDY_RESPONDING = "binary_sensor.study_id_3cce_responding"
+NOT_RESPONDING_ISSUE = "blind_not_responding_15566"
+
+
+def issue(hass: HomeAssistant, issue_id: str) -> ir.IssueEntry | None:
+    return ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+
+
+async def test_responding_sensor_per_blind(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    registry = er.async_get(hass)
+
+    for window in WINDOWS:
+        entity_id = registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{window['Id']}_responding"
+        )
+        assert entity_id is not None
+        entry = registry.async_get(entity_id)
+        assert entry.entity_category is EntityCategory.DIAGNOSTIC
+        device = dr.async_get(hass).async_get(entry.device_id)
+        assert (DOMAIN, f"window_{window['Id']}") in device.identifiers
+
+    state = hass.states.get(STUDY_RESPONDING)
+    # Not checked yet.
+    assert state.state == STATE_UNKNOWN
+    assert state.attributes["device_class"] == "connectivity"
+    assert state.attributes["friendly_name"] == "Study - Id 3cce Responding"
+
+
+async def test_silent_blind_raises_a_repair_until_it_answers(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    mock_api.async_search_window.side_effect = NormanBlindsNoAnswerError("search timeout")
+
+    with pytest.raises(HomeAssistantError):
+        await press(hass, "button.study_id_3cce_refresh_battery")
+    await hass.async_block_till_done()
+
+    found = issue(hass, NOT_RESPONDING_ISSUE)
+    assert found is not None
+    assert found.translation_placeholders == {"name": "Study - Id 3cce"}
+
+    mock_api.async_search_window.side_effect = None
+    mock_api.async_search_window.return_value = {"battery": 90}
+    await press(hass, "button.study_id_3cce_refresh_battery")
+
+    assert hass.states.get(STUDY_RESPONDING).state == "on"
+    assert issue(hass, NOT_RESPONDING_ISSUE) is None
+
+
+async def test_busy_hub_says_nothing_about_the_blind(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    mock_api.async_search_window.side_effect = NormanBlindsGatewayBusyError("busy")
+
+    with pytest.raises(HomeAssistantError):
+        await press(hass, "button.study_id_3cce_refresh_battery")
+    await hass.async_block_till_done()
+
+    assert hass.states.get(STUDY_RESPONDING).state == STATE_UNKNOWN
+    assert issue(hass, NOT_RESPONDING_ISSUE) is None
+
+
+async def test_responding_restored_after_restart(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    mock_restore_cache(hass, [State(STUDY_RESPONDING, "off")])
+    await setup_integration(hass, config_entry)
+
+    assert hass.states.get(STUDY_RESPONDING).state == "off"
+
+
+async def test_repair_dropped_when_blind_leaves_the_hub(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    mock_api.async_search_window.side_effect = NormanBlindsNoAnswerError("search timeout")
+    with pytest.raises(HomeAssistantError):
+        await press(hass, "button.study_id_3cce_refresh_battery")
+    assert issue(hass, NOT_RESPONDING_ISSUE) is not None
+
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(windows=WINDOWS[1:])
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert issue(hass, NOT_RESPONDING_ISSUE) is None
+
+
+async def test_daily_check_off_by_default(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+
+    async_fire_time_changed(
+        hass, dt_util.now().replace(hour=3, minute=30, second=0) + timedelta(days=1)
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    mock_api.async_search_window.assert_not_awaited()
+
+
+async def test_daily_check_asks_every_blind(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=HOST,
+        unique_id=HUB_ID,
+        data=dict(config_entry.data),
+        options={CONF_DAILY_CHECK: True},
+    )
+    await setup_integration(hass, entry)
+    silent = 15567
+
+    async def search(window_id: int) -> dict[str, Any]:
+        if window_id == silent:
+            raise NormanBlindsNoAnswerError("search timeout")
+        return {"battery": 90}
+
+    mock_api.async_search_window.side_effect = search
+    polls = mock_api.async_get_combined_state.await_count
+
+    with patch("custom_components.norman_blinds.coordinator.DAILY_CHECK_SPACING", 0):
+        async_fire_time_changed(
+            hass, dt_util.now().replace(hour=3, minute=30, second=0) + timedelta(days=1)
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert [c.args[0] for c in mock_api.async_search_window.await_args_list] == [
+        w["Id"] for w in WINDOWS
+    ]
+    assert hass.states.get(STUDY_RESPONDING).state == "on"
+    assert hass.states.get("binary_sensor.study_id_3ccf_responding").state == "off"
+    assert issue(hass, f"blind_not_responding_{silent}") is not None
+    assert mock_api.async_get_combined_state.await_count > polls
+
+
+async def test_empty_hub_raises_a_repair(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
+
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(rooms=[], windows=[])
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    found = issue(hass, "hub_empty")
+    assert found is not None
+    assert found.translation_placeholders == {"host": HOST}
+
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert issue(hass, "hub_empty") is None
+
+
+async def test_new_empty_hub_is_not_a_repair(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    mock_api.async_get_combined_state.side_effect = lambda: combined_state(rooms=[], windows=[])
+    await setup_integration(hass, config_entry)
+
+    assert issue(hass, "hub_empty") is None

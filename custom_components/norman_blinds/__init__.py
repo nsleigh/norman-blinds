@@ -6,13 +6,26 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_change
 
 from .api import NormanBlindsApiClient, hub_id_from
-from .const import CONF_HOST, CONF_PASSWORD, DEFAULT_PASSWORD, DOMAIN
+from .const import (
+    CONF_DAILY_CHECK,
+    CONF_HOST,
+    CONF_PASSWORD,
+    DAILY_CHECK_TIME,
+    DEFAULT_PASSWORD,
+    DOMAIN,
+)
 from .coordinator import NormanBlindsDataUpdateCoordinator
 from .devices import HUB_IDENTIFIER, room_id, room_identifier, window_room_id
 
-PLATFORMS: list[Platform] = [Platform.COVER, Platform.SENSOR, Platform.BUTTON]
+PLATFORMS: list[Platform] = [
+    Platform.COVER,
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -59,6 +72,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     }
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    async def _async_daily_check(_now: object) -> None:
+        # Read the option each time, so turning it on or off needs no reload.
+        if entry.options.get(CONF_DAILY_CHECK, False):
+            await coordinator.async_daily_check()
+
+    hour, minute = DAILY_CHECK_TIME
+    entry.async_on_unload(
+        async_track_time_change(hass, _async_daily_check, hour=hour, minute=minute, second=0)
+    )
     return True
 
 

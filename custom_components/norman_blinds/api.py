@@ -47,6 +47,10 @@ class NormanBlindsCommandError(NormanBlindsApiError):
     """Raised when the gateway rejects a RemoteControl command (nonzero errorCode)."""
 
 
+class NormanBlindsNoAnswerError(NormanBlindsCommandError):
+    """Raised when the hub asked a blind for its status and the motor didn't answer."""
+
+
 class NormanBlindsApiClient:
     """Thin async client for the local Norman gateway."""
 
@@ -407,7 +411,7 @@ class NormanBlindsApiClient:
             timeout=ClientTimeout(total=SEARCH_REQUEST_TIMEOUT),
         )
         if isinstance(data, dict) and "search" in data:
-            raise NormanBlindsCommandError(
+            raise NormanBlindsNoAnswerError(
                 f"The blind didn't answer the hub ({data['search']})"
             )
         if not isinstance(data, dict) or "battery" not in data:

@@ -71,6 +71,24 @@ CONF_FAVORITE_POSITION = "favorite_position"
 DEFAULT_FAVORITE_POSITION = 65
 FAVORITE_RECORD_DELAY = 20  # seconds between the hub's Favorite and recording it
 
+# Daily check: once a day, ask every blind for its status (the hub's "search",
+# which doesn't move it) so battery readings stay current and a motor the hub
+# can't hear shows up as not responding. Off by default. Blinds are checked one
+# at a time, DAILY_CHECK_SPACING seconds apart, starting at DAILY_CHECK_TIME
+# (local), away from the hub's own busy times (02:10, 02:24, :08 past the hour
+# from 05:00 to 09:00; see "Hub quirks" in API.md).
+CONF_DAILY_CHECK = "daily_check"
+DAILY_CHECK_TIME = (3, 30)
+DAILY_CHECK_SPACING = 30
+
+# Repair issues
+ISSUE_BLIND_NOT_RESPONDING = "blind_not_responding"
+ISSUE_HUB_EMPTY = "hub_empty"
+README_NOT_REPORTING_URL = (
+    "https://github.com/nsleigh/norman-blinds#a-blind-that-moves-but-never-reports"
+)
+README_LINKING_URL = "https://github.com/nsleigh/norman-blinds#linking-hub-to-blinds"
+
 # Room preset commands
 ROOM_PRESETS = {
     "view": "fullopen",      # open

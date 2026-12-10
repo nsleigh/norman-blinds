@@ -241,6 +241,6 @@ class NormanBlindsRefreshBatteryButton(
         """Ask the blind for its status, then poll to pick up the new readings."""
 
         await self.coordinator.async_command(
-            self.coordinator.api.async_search_window(self._window_id)
+            self.coordinator.async_check_window(self._window_id)
         )
         await self.coordinator.async_request_refresh()
