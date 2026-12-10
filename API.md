@@ -26,6 +26,7 @@ The Gen 2 **ShadeAuto** hub (`com.norman.SmartShutter`) uses a different protoco
   - [GatewayLogout](#gatewaylogout)
   - [AdminLogin / AdminLogout](#adminlogin--adminlogout)
   - [getRoomInfo](#getroominfo)
+  - [setRoomInfo](#setroominfo)
   - [getWindowInfo](#getwindowinfo)
   - [setWindowInfo](#setwindowinfo)
   - [getSceneInfo](#getsceneinfo)
@@ -304,7 +305,22 @@ For an `Id` the hub doesn't have, `windows` is empty and `totalWindow` is `0`. T
 
 ### setWindowInfo
 
-**Changes the hub's blind records.** Needs a session, and the app sends [`AdminLogin`](#adminlogin--adminlogout) first. Captured from the app's **Delete Shutter** (shutter → Settings → Advanced Settings), 2026-12-09: **[app]**
+**Changes the hub's blind records.** Needs a session, and the app sends [`AdminLogin`](#adminlogin--adminlogout) first. Three actions have been captured: `set` (rename), `del` (delete) and `total` (group order).
+
+**Rename a blind.** Captured from renaming a shutter in the app, 2026-12-10. Only the fields being changed are sent: **[app]**
+
+```http
+POST /cgi-bin/cgi/setWindowInfo
+{ "action": "set", "windows": [ { "Id": 33774, "Name": "Left 83eex" } ] }
+```
+
+```json
+{ "action": "set", "status": "Success" }
+```
+
+The app reads `getWindowInfo` again afterwards. Whether other fields can be set the same way is untested.
+
+**Delete a blind.** Captured from the app's **Delete Shutter** (shutter → Settings → Advanced Settings), 2026-12-09: **[app]**
 
 ```http
 POST /cgi-bin/cgi/setWindowInfo
@@ -328,6 +344,8 @@ POST /cgi-bin/cgi/setWindowInfo
 
 `total` carries every remaining blind in every room. Only the deleted blind's room actually changed; the others were resent with the same values.
 
+**Reorder a group.** The app also sends `total` on its own, for just one room's blinds, when a group's order is changed (2026-12-10, the Living Room). That's how the Living Room's All order became Left 1, Middle 2, Right 3. **[app]**
+
 **[observed]** After the delete, `getWindowInfo` listed 5 blinds and the hub no longer knew `43830`. Deleting only removes the hub's record of the blind. The motor stays paired to its remote's groups, so room and group commands still go to it. On 2026-12-09 `ab36` was deleted because a new motor had been fitted in that shutter and its record never answered status requests. None of these brought the motor back:
 - three manual searches (one after a hub reboot)
 - operating the blind with the remote during a search
@@ -335,6 +353,31 @@ POST /cgi-bin/cgi/setWindowInfo
 - joining the Study remote to the hub again, including the ☆ (Favorite) "update data to all shutters" step from the newer manuals, with the hub moved next to the shutter
 
 The rooms and blinds stayed exactly as they were. See open question 8.
+
+### setRoomInfo
+
+**Changes a room's name, colour, type or group names.** Needs a session, and the app sends [`AdminLogin`](#adminlogin--adminlogout) first. The app always sends the whole room record, with the changed field edited. Captured 2026-12-10 from renaming the Study, changing its colour, and renaming the Study's and Living Room's groups: **[app]**
+
+```http
+POST /cgi-bin/cgi/setRoomInfo
+{
+  "action": "set",
+  "Id": 17488,
+  "Color": 12,
+  "Style": 13,
+  "Name": "Studyx",
+  "groupname": [ "Left", "Middle", "Right", "All", "group5" ],
+  "Sort": 0
+}
+```
+
+```json
+{ "action": "set", "status": "Success" }
+```
+
+- The fields are the same as a `getRoomInfo` room: `Name`, `Color`, `Style` (the room type), `groupname` (the five group slots' names, see [Where rooms and groups come from](#where-rooms-and-groups-come-from)) and `Sort` (the room's display order).
+- Send every field, as the app does. Whether missing fields are kept or cleared is untested.
+- A change to `Style` hasn't been captured, but it's a field in the same record, so presumably it's set the same way. **[inferred]**
 
 ### getSceneInfo
 
