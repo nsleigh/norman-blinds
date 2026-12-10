@@ -117,6 +117,8 @@ If you remove a blind's record in the app (shutter → Settings → Advanced Set
 
 The hub's local HTTP API isn't officially documented. [API.md](API.md) documents it in full, from reverse engineering and captures of the official app: every endpoint with example requests and responses, field meanings, positions, room styles, error codes and hub quirks.
 
+[HUB-INTERNALS.md](HUB-INTERNALS.md) goes a level deeper: notes from a root shell on the hub's serial console — the Linux board, the Cherokee→`cmd_agent` path that serves the API, and the `/etc/shutter` state files behind it.
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

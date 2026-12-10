@@ -14,6 +14,8 @@ Each fact is tagged with where it comes from:
 
 The Gen 2 **ShadeAuto** hub (`com.norman.SmartShutter`) uses a different protocol on port 10123. This document doesn't cover it.
 
+For what serves this API inside the hub — the Linux board, Cherokee, the `cmd_agent` daemon and the `/etc/shutter` state files, from a root shell on the serial console — see [HUB-INTERNALS.md](HUB-INTERNALS.md).
+
 ---
 
 ## Contents
