@@ -552,22 +552,78 @@ In the reply, `groupId` is `0` and `scenes` is empty. The hub copies the reading
 
 **[observed]** A check is the only known way to replace a newly paired motor's placeholder readings; see [Hub behaviour and quirks](#hub-behaviour-and-quirks). This integration sends `search` from each blind's **Refresh battery** button (from v0.4.1). It never sends `check_battery`, because that moves the blinds.
 
+#### The full `type` vocabulary
+
+`RemoteControl` reads the fields `type`, `id`, `action`, `Lid`, `value`, `Gid`, `model`,
+`speed`, `mode`, `motor` and dispatches on `type`. The complete set of `type` values, from
+disassembling `cmd_agent` (see [HUB-INTERNALS.md](HUB-INTERNALS.md)), is below. Only the
+first group is used by this integration or seen from the app; the rest are installer,
+scene, pairing and firmware commands — several **move motors or change device setup**, so
+don't send them blind. Meanings beyond the documented ones are inferred from the names.
+
+| `type` | Group | Meaning |
+|--------|-------|---------|
+| `window` | position | move one blind (documented above) |
+| `level` | position | move a room group (documented above) |
+| `fullopen` / `fullclose` / `Favorite` | preset | room presets (documented above) |
+| `check_battery` / `search` / `check` | status | ask motors to report; `check`/`check_battery` move blinds, `search` doesn't |
+| `jog` / `set_horizontal` / `start_horizontal` / `set_bottom` / `set_backlash` / `Calibration` | **motor setup** | installer calibration — jog the motor, set the top/bottom limits, backlash and tilt reference. These drive the motor; the app exposes them only in setup. **[inferred]** |
+| `scene` / `Mscene` | scene | run a scene / multi-scene **[inferred]** |
+| `sceneFavorite` / `groupFavorite` / `windowFavorite` | favourite | set/recall a favourite at scene, group or window scope **[inferred]** |
+| `house` / `remote` | scope | whole-house and remote-scoped commands **[inferred]** |
+| `function_set` / `mcs_window` | misc | device function set; MCS-type window command **[inferred]** |
+| `get_firmware_info` / `install_testing_firmware` / `install_formal_firmware` / `deployment_mode` | firmware | query device firmware versions, and trigger an OTA install of the testing or formal build. **Do not send casually.** **[inferred]** |
+| `sent_NID` / `reset_AP_mode` / `reset_gateway` | network | send the mesh network ID (pairing), reset the hub's Wi-Fi AP mode, reset the gateway **[inferred]** |
+
+The `get_firmware_info` reply is keyed by device type: `shutter`, `hub_fw`, `remote`,
+`repeater`, `gatewaysw`, `MR32B3`, `MCS1`, `DMCS`, each with a `_test` counterpart (the
+staging/testing channel). These match the firmware trees under `/etc/shutter/` on the hub.
+**[observed]**
+
 ### Other endpoints in the firmware
 
-The hub program (`/usr/bin/cmd_agent`, see [HUB-INTERNALS.md](HUB-INTERNALS.md)) contains
-strings for many more `/cgi-bin/cgi/` paths than the app uses, most tied to firmware OTA
-and device setup: `getUID`, `getUIdInfo`, `GOCHECK`, `Extrafunction`, `reset_gateway`,
-`WIFISetting`, `getSceneInfo`-style helpers, and the OTA set (`FWversion`, `FirmwareUrl`,
-`FirmwareFile`, `FwBin_enc`, `FWOTA`, `get_firmware`, `roll_back`). They are not needed by
-this integration and are not all live routes.
+The whole set of `/cgi-bin/cgi/` paths the hub program (`/usr/bin/cmd_agent`, see
+[HUB-INTERNALS.md](HUB-INTERNALS.md)) dispatches on — recovered from its disassembly — is
+below. The app and this integration use only the ones documented above; the rest handle
+scenes, schedules, Wi-Fi, location and firmware. Request fields are the JSON keys each
+handler reads; most sub-commands are selected by an `action` (or `Type`) field. Meanings
+are inferred from the handler names and keys unless marked otherwise.
 
-Three were probed directly (2026-12-10, firmware `2.0.7.15`): **`getUID`**, **`getUIdInfo`**
-and **`GOCHECK`** each return **HTTP 500** (a Cherokee error page, not a JSON reply) — by
-`GET` or `POST`, with or without a body, before and after `AdminLogin` — while a normal
-endpoint on the same session (`getRoomInfo`) returns JSON. So on this firmware these three
-are referenced in the binary but not functional routes; treat them as not callable unless a
-future firmware wires them up. The names suggest a device-UID lookup and a check/trigger,
-likely used only by factory or "engineering" tooling. No hub endpoint is password-gated
+| Path | Sub-commands | Request fields | Purpose |
+|------|--------------|----------------|---------|
+| `getSceneInfo` | — | `Type` | List scenes and multi-scenes. |
+| `setSceneInfo` | `action`: `set` / `total` / `del` | `action`, `Type`, `SceneId`, … | Create/rename, reorder (`total`), delete a scene. |
+| `getScheduleInfo` | — | — | List schedules. |
+| `setScheduleInfo` | `action`: `set` / `total` / `del` / `reset` | `action`, … | Create, reorder, delete, reset schedules. |
+| `UploadGPS` | — | latitude/longitude (written to `/etc/shutter/GPS.txt`) | Set the location that drives the hub's sunrise/sunset schedules. |
+| `Extrafunction` | — | `function`, `id` | A per-device "extra function" selected by `function` on window `id`. |
+| `FWversion` | `action`, `type` | `action`, `type` | Query firmware versions. |
+| `FirmwareUrl` | — | `url` (must contain `http`) | Set the OTA firmware URL. |
+| `FirmwareFile` | — | — | Stage/receive a firmware file. |
+| `getUID` / `getUIdInfo` | `get` / `all` / `test` | `action`, `Id`, `number` | Device UID lookup (factory/diagnostic). |
+| `WIFISetting` | `action`: `ssid` / `password` / `cipher` / `hidessid` / `WIFISCAN` / `WIFILIST` / `GOCLOUD` / `GOCHECK` | `action`, `ssid`, `password`, `cipher`, `hidessid` | Configure the hub's station Wi-Fi, scan/list APs (reply carries `ssid`, `cipher`, `APlist`), connect to the cloud (`GOCLOUD`) or run a cloud/firmware check (`GOCHECK`). |
+
+**`GOCHECK` is a `WIFISetting` action, not an endpoint** — `/GOCHECK` as a path doesn't
+exist (an earlier probe of it 500'd for that reason).
+
+**Scene / schedule record shapes** (field names from the handlers; this hub has none
+defined, so no live example). A scene carries `SceneId`, `UserId`, `Name`, `Color`,
+`Style`, `RoomId`, `Sort`, `flag` and a `Windows` array of `{ Id, Position, Angle, realId,
+Type }`; `getSceneInfo` returns `Scenes` (total `totalScences`) and the multi-scene variant
+`MScenes` (`MSceneId`, `MUserId`, `MName`, `MColor`, `MStyle`, `MRoomId`, `MSort`;
+`totalMScences`). A schedule carries `ScheduleId`, `SceneId`, `TimeType`, `Hour`, `Minute`,
+`Repeat`, `RoomId`, `IsMutilscene`, `Switch`; `getScheduleInfo` returns `schedule` (total
+`totalschedule`). **[observed]**
+
+**Runtime note (firmware `2.0.7.15`, 2026-12-10):** `getUID`, `getUIdInfo`, `GOCHECK`,
+`getSceneInfo`, `getScheduleInfo` and `FWversion` all return **HTTP 500** (a Cherokee error
+page, not JSON) when called with a session, while `getRoomInfo`/`getWindowInfo` on the same
+session return JSON. The CGI Cherokee runs is `/usr/bin/cgi`, which relays to the
+`cmd_agent` daemon over a socket; these handlers appear to need specific parameters or
+non-empty data (the hub's scene/schedule files are empty `{}`) and otherwise fail. Treat
+them as present-but-fragile, not as the documented, app-used endpoints. **[observed]**
+
+No hub endpoint is password-gated
 beyond [`GatewayLogin`](#gatewaylogin); [`AdminLogin`](#adminlogin--adminlogout) ("Edit
 Mode") takes an empty body. Any "engineering mode" in the app is therefore an app-side gate,
 not a separate hub credential: disassembly of `cmd_agent` (not stripped) shows no
