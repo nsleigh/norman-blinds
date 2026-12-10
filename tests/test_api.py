@@ -191,10 +191,19 @@ async def test_malformed_payload_relogs_in_once() -> None:
         FakeResponse(503),
         {"errorCode": -15},
         {"errorCode": "-12"},
+        {"errorCode": -13},
         ClientConnectionError(),
         asyncio.TimeoutError(),
     ],
-    ids=["http500", "http503", "errorCode-15", "errorCode-12-str", "connection", "timeout"],
+    ids=[
+        "http500",
+        "http503",
+        "errorCode-15",
+        "errorCode-12-str",
+        "errorCode-13",
+        "connection",
+        "timeout",
+    ],
 )
 async def test_transient_login_failure_is_retried(transient: Any) -> None:
     client, session = make_client({LOGIN_ENDPOINT: [transient, LOGIN_OK]})
@@ -224,8 +233,8 @@ async def test_persistent_transient_login_failure_is_never_auth_error(
 
 @pytest.mark.parametrize(
     "rejected",
-    [FakeResponse(401), FakeResponse(403), {"errorCode": -13}, {"errorCode": "-13"}],
-    ids=["http401", "http403", "errorCode-13", "errorCode-13-str"],
+    [FakeResponse(401), FakeResponse(403), {"errorCode": -1}, {"errorCode": "-1"}],
+    ids=["http401", "http403", "errorCode-1", "errorCode-1-str"],
 )
 async def test_rejected_login_is_auth_error_without_retry(rejected: Any) -> None:
     client, session = make_client({LOGIN_ENDPOINT: [rejected]})

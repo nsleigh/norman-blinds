@@ -17,12 +17,15 @@ DEFAULT_REFRESH_DELAY = 5  # seconds delay before requesting refresh after a com
 LOGIN_ATTEMPTS = 3  # total login attempts on 5xx/connection/timeout errors
 LOGIN_RETRY_DELAY = 5  # seconds between login attempts
 MAX_TOLERATED_UPDATE_FAILURES = 2  # consecutive failed polls served from cached data
-# GatewayLogin errorCodes (with HTTP 200) that mean the credentials/session were
-# rejected -- a genuine auth failure. Every other nonzero login errorCode is
-# treated as the hub being transiently busy (e.g. a scheduled job) and is ridden
-# out with cached data, rather than enumerating transient codes (-12, -15, ...)
-# which the hub keeps inventing.
-AUTH_LOGIN_ERROR_CODES: frozenset[int] = frozenset({-13})
+# GatewayLogin errorCodes (with HTTP 200) that mean a genuine auth failure -- a
+# wrong password. Disassembling the hub's cmd_agent (2026-12, see API.md) showed a
+# password mismatch returns -1; the old assumption that -13 meant "rejected" was
+# wrong -- -13 is "missing app_version" (we always send one) and -14/-16 are
+# app-version/firmware-version mismatches, none of which a reauth prompt would fix.
+# Every other nonzero login errorCode is treated as the hub being transiently busy
+# (e.g. a scheduled job: -12, -15) and ridden out with cached data, rather than
+# enumerating the transient codes the hub keeps inventing.
+AUTH_LOGIN_ERROR_CODES: frozenset[int] = frozenset({-1})
 
 DEFAULT_APP_VERSION = "2.11.21"
 DEFAULT_PASSWORD = "123456789"
