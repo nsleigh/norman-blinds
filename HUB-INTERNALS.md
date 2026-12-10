@@ -122,6 +122,19 @@ own mesh. Images are staged in the `_test` directories before being promoted.
   home, watch at the router/firewall (e.g. UniFi Insights → Traffic Flows) rather than
   on the hub.
 
+**Checked at the firewall (UniFi, 2026-12-10).** The controller holds no history of the
+hub's internet traffic: DPI was off and Insights → Traffic Flows logs only *blocked*
+firewall events, not allowed WAN connections, so there was no record of the hub reaching
+`175.98.163.221` or the OTA host either way — absence of logging, not proof it never
+connects. What UniFi *did* show was all LAN: lifetime ~545 MB sent / ~21 MB received
+(consistent with months of serving JSON to Home Assistant, not large downloads), and 50
+blocked local flows — the hub repeatedly probing other devices it finds over mDNS
+(AirPlay on port 7000, SMB on 445, DNS-over-TLS on 853), all blocked by inter-device
+policy. So the hub scans the LAN; worth noting for network segmentation. To actually
+catch an OTA call, log it going forward — the Pi-hole query log (DNS requests for the
+hosts above, which also reveals the scheduled OTA hour) or a logging firewall rule on the
+hub's WAN traffic.
+
 **Firmware versions on this hub** (and the file dates, i.e. when each was last written):
 
 | Component | Version | File date |
