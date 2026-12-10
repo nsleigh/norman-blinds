@@ -147,9 +147,10 @@ Content-Type: application/json
 |----------|---------|------------------|
 | HTTP `401` or `403` | Credentials rejected. | Treat as an auth failure. **[observed]** |
 | HTTP `500` | The hub is busy with a scheduled job, or its CGI service is stuck. | Retry. The reference client sends a logout first to clear the dead session. **[observed] [ref]** |
-| `200` + `errorCode: -15` | The hub is busy (scheduled job). | Retry. It clears by itself. **[observed]** |
+| `200` + `errorCode: -1` | Wrong password. | Auth failure. **[observed]** |
+| `200` + `errorCode: -15` | The hub's radio/MCU firmware isn't ready (seen during scheduled jobs). | Retry. It clears by itself. **[observed]** |
 | `200` + `errorCode: -12` | The hub is stuck. Seen on 2026-10-18; a reload didn't clear it. | Power-cycle the hub. **[observed]** |
-| `200` + `errorCode: -13` | Password or session rejected, or the login omitted `app_version`. | Treat as an auth failure. **[ref] [observed]** |
+| `200` + `errorCode: -13` / `-14` / `-16` | `app_version` missing (`-13`), too old (`-14`), or app+MCU mismatch (`-16`) — see [Error codes](#error-codes-and-failure-modes). Not a password error. | Send a current `app_version`. **[observed]** |
 
 ### GatewayLogout
 
@@ -569,7 +570,10 @@ future firmware wires them up. The names suggest a device-UID lookup and a check
 likely used only by factory or "engineering" tooling. No hub endpoint is password-gated
 beyond [`GatewayLogin`](#gatewaylogin); [`AdminLogin`](#adminlogin--adminlogout) ("Edit
 Mode") takes an empty body. Any "engineering mode" in the app is therefore an app-side gate,
-not a separate hub credential. **[observed]**
+not a separate hub credential: disassembly of `cmd_agent` (not stripped) shows no
+engineering/service function or password — the string `engineer` appears nowhere in the
+hub's code or config, and the only password check in the binary is `GatewayLogin` against
+`/var/www/cgi-bin/.pw`. **[observed]**
 
 ---
 
@@ -654,14 +658,19 @@ This integration shows covers in tilt rooms as tilt in HA rather than position: 
 | HTTP `401`/`403` | `GatewayLogin` | Credentials rejected. | Auth failure. **[observed]** |
 | HTTP `500` | `GatewayLogin` | Busy (scheduled job) or stuck CGI. | Retry up to 3 times, 5 s apart. If it persists, the hub needs a restart. **[observed] [ref]** |
 | `{"error": -2}` with HTTP `200` | data endpoints | Session expired, reported without a 401. | Force a new login and retry once. **[observed]** |
+| `errorCode: -1` | `GatewayLogin` | Wrong password (doesn't match `/var/www/cgi-bin/.pw`). | Auth failure. **[observed]** |
 | `errorCode: -12` | `GatewayLogin` | Stuck. A reload doesn't clear it. | Power-cycle the hub. **[observed]** |
-| `errorCode: -13` | any request | Password or session rejected. On `GatewayLogin`, also returned when `app_version` is omitted. | On login, treat as an auth failure. On a session request, log in again. **[ref] [observed]** |
-| `errorCode: -15` | `GatewayLogin` | Busy (scheduled job). | Transient: retry. **[observed]** |
+| `errorCode: -13` | `GatewayLogin` | `app_version` missing or unparseable — the hub logs `Invalid APP version!`. **Not** a password/session error. | Send a valid `app_version`. **[observed]** |
+| `errorCode: -14` | `GatewayLogin` | `app_version` present but below the minimum the hub accepts (`1.0.0`, `0.9`, even `2.0.0` are rejected; `2.11.21` is accepted) — `APP version not match!`. | Send a current `app_version`. **[observed]** |
+| `errorCode: -15` | `GatewayLogin` | The hub's radio/MCU firmware isn't ready — `MCU firmware not match!`. This is the code seen during the hub's scheduled jobs, when the radio is busy. | Transient: retry. **[observed]** |
+| `errorCode: -16` | `GatewayLogin` | Both `app_version` and MCU firmware fail the check — `APP & MCU firmware not match!`. | Send a current `app_version`; if it persists, the hub firmware is mid-update. **[observed]** |
 | other nonzero `errorCode` | `RemoteControl` | Command rejected. | Report the failure. **[ref]** |
+
+The `GatewayLogin` codes `-13`, `-14`, `-15`, `-16` are a **version/firmware-compatibility family**, decoded by disassembling `cmd_agent` (not stripped; see [HUB-INTERNALS.md](HUB-INTERNALS.md)) and confirmed with live logins on 2026-12-10. In the handler, the password is checked separately (a mismatch returns `-1`), then a status byte is built: bit 0 = app-version mismatch, bit 1 = MCU-firmware mismatch, giving `-14` / `-15` / `-16`; a missing `app_version` field short-circuits to `-13`. The hub strings quoted above are its own.
 
 Note that the error field has two different names. Data endpoints report expired sessions as **`error`**, while login and control use **`errorCode`**. **[observed]**
 
-Up to v0.3.7, this integration treated only `-15` as transient on login and every other code as an auth failure. v0.3.8 changes that: only `-13` is an auth failure, and every other nonzero login code is treated as transient.
+Up to v0.3.7, this integration treated only `-15` as transient on login and every other code as an auth failure. v0.3.8 changes that: only `-13` is an auth failure, and every other nonzero login code is treated as transient. In light of the decode above this is imperfect but harmless in practice: the integration always sends a current `app_version`, so it never provokes `-13`/`-14`/`-16`, and `-15` (radio busy) is correctly treated as transient. A genuinely wrong password returns `-1`, which the current logic would retry rather than surface as a reauth — but the password is fixed (`123456789`), so this doesn't arise in normal use.
 
 ---
 
@@ -695,7 +704,7 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 
 1. **Resolved (2026-11-04):** `Lid` in `type: "level"` is the `groupname` slot (`0` Left, `1` Middle, `2` Right, `3` All). See [Move a room](#move-a-room-position).
 2. **Per-group entities.** Because `Lid` 0–2 move a single group, Left, Middle and Right could each become their own entity, without needing `type: "window"`.
-3. **What do `errorCode: -12` and `-13` mean exactly?** The app's error strings would answer this, but the app is iOS-only and App Store builds are encrypted, so they can't be read from the app itself. Capturing the app's plain-HTTP traffic is the way forward. Partly answered for `-13`: a `GatewayLogin` that omits `app_version` returns `-13` even with the correct password (2026-12-10), so `-13` covers a malformed login as well as a wrong password or a rejected session.
+3. **What does `errorCode: -12` mean exactly?** Mostly answered for the login family by disassembling `cmd_agent` (see [Error codes](#error-codes-and-failure-modes) and [HUB-INTERNALS.md](HUB-INTERNALS.md)): `-1` is a wrong password, and `-13`/`-14`/`-15`/`-16` are an app-version / MCU-firmware compatibility family. `-12` is still unconfirmed — it's a generic error path in the handler and was seen once (2026-10-18) as a stuck login that a reload didn't clear.
 4. **Endpoints that aren't documented yet.** The 2026-11-04 capture found `getSceneInfo`, `getScheduleInfo` and `UploadGPS`, and showed the drops aren't caused by schedules. Still not captured: creating a schedule or scene (the record formats), and the hub settings and firmware screens.
 5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response. The app has an **Operation Mode**, which any number of users can be in at once, and an **Edit Mode**, which only one user can be in at a time (needed to edit scenes and schedules). `AdminLogin` is Edit Mode: the app sends it before deleting a shutter (2026-12-09). `admin` in the login response is probably whether someone is already in Edit Mode. **[manual] [app] [inferred]**
 6. **Does `type: "window"` record positions?** `fullclose` does and `Favorite` doesn't (tested 2026-11-04). On 2026-12-09 a `window` command to `100` for a blind already at `100` (stored `37`) was followed by a stored `100`, but it was sent just after a `Lid: 9` close, and another blind's stored position changed at the same time. So that may have been a motor reporting back. Retest on a blind whose stored position is stale, with no other command in the previous two minutes.
