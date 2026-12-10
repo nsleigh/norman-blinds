@@ -11,10 +11,10 @@ Everything here was read-only; nothing on the hub was changed. The on-device pro
 on-disk data shapes, **not** the exact decision logic. Behaviour still has to be checked
 against the real hub, exactly as [CLAUDE.md](CLAUDE.md) and [API.md](API.md) warn.
 
-> **Warning.** The serial console gives unauthenticated root. Opening the case and
-> connecting to the jack is entirely at your own risk: it can void the warranty and
-> damage the hub. The credentials below are the manufacturer's defaults, recorded as
-> findings — they are not secrets this integration relies on.
+> **Warning.** The serial console gives unauthenticated root over the hub's external
+> 3.5 mm jack. Connecting to it is at your own risk and may void the warranty. The
+> credentials below are the manufacturer's defaults, recorded as findings — they are
+> not secrets this integration relies on.
 
 ---
 
@@ -92,15 +92,56 @@ The hub does over-the-air firmware updates to them; images live under
 `/etc/shutter/{shutter,Remote,Gateway,Repeater,MR32B3}/nrf52832_xxaa.bin`
 (`MR32B3` is a newer device type). The local HTTP API never exposes this.
 
-### Cloud side (not used by this integration)
+### Auto-update (OTA) and the cloud (not used by this integration)
 
-`cmd_agent` also talks to **Nien Made** (Norman's parent company) servers, which the
-local API doesn't surface:
+Independently of the local API, `cmd_agent` is also an over-the-air updater. It contacts
+**Nien Made** (Norman's parent company) and a firmware service:
 
-- `smart-home.nienmade.com.tw` / `smart-home.nienmade.com.cn`
-- OTA firmware: `ota.iccapp.info/api/get_firmware`, `.../mba/v1/files/lastest`
+- `smart-home.nienmade.com.tw` / `smart-home.nienmade.com.cn` (seen on `:8080` / `:9001`
+  and HTTPS; a generic `.../%s` path format, so several endpoints share the host)
+- `ota.iccapp.info/api/authenticate`, `ota.iccapp.info/api/get_firmware`
+- `.../mba/v1/files/lastest` and `.../lastest/testing` (a release and a testing channel)
 
-This integration is local-only and never contacts these.
+**How it works** (from `cmd_agent` strings — `Next OTA_hour / OTA_min / OTA_process`,
+`needOTA`, `get firmware info...`, `download firmware and update HUB_SW`, per-device
+`Gateway/Shutter/Remote/Repeater/MRS OTA`): at a scheduled time the hub fetches firmware
+info from the cloud, compares it against its local `version_*.h`, and if newer, downloads
+and flashes both **its own software** (`HUB_SW` / `/etc/shutter/Gatewaysw/`) and the
+**nRF52832 radio firmware** for the gateway, shutters, remotes and repeaters, over its
+own mesh. Images are staged in the `_test` directories before being promoted.
+
+**Observed behaviour** (2026-12-10, this hub):
+
+- It is **not chatty**: with nothing triggered, the only live socket was Home Assistant
+  polling port 80; no cloud connections during observation. The OTA check fires at its
+  scheduled hour, not continuously.
+- The cloud host **resolves and is reachable** — a DNS lookup of
+  `smart-home.nienmade.com.tw` returned `175.98.163.221` (Taiwan) and was not blocked.
+- The hub's `/var/log` is **volatile** (reset at each boot), so the device keeps no
+  long history of past update calls. To see whether and when it has actually phoned
+  home, watch at the router/firewall (e.g. UniFi Insights → Traffic Flows) rather than
+  on the hub.
+
+**Firmware versions on this hub** (and the file dates, i.e. when each was last written):
+
+| Component | Version | File date |
+|---|---|---|
+| Gateway radio (nRF52832, the hub's own radio) | `8.1.0.2` | 2023-01-04 |
+| Shutter motor | `8.0.6.13` (matches `getWindowInfo` `ver` `0.6.13`) | 2023-11-14 |
+| Remote | `6.0.0.4` | — |
+| Repeater | `9.0.1.5` | — |
+| MR32B3 (newer device type) | `0.0.0.0` (none paired) | — |
+
+The `cmd_agent` binary is dated 2022-07-13 but references device types not on older hubs
+(`MR32B3`, `MCS1`, `DMCS`, each with a `_test` staging copy), and the shutter firmware
+file is dated 2023-11-14 — so this hub has taken at least one OTA update over its life.
+That is enough to show the mechanism is live; it is **not** by itself evidence that any
+particular behaviour (e.g. the join/search/reset flow) changed on a given hub, since the
+dates don't say which component changed when.
+
+**To stop it updating** (optional; the local integration keeps working either way): block
+`smart-home.nienmade.com.tw`, `smart-home.nienmade.com.cn` and `ota.iccapp.info` at DNS
+(e.g. Pi-hole), or block the hub's WAN access at the firewall.
 
 ---
 
