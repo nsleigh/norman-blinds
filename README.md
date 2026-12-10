@@ -65,7 +65,7 @@ The integration identifies the hub by its ID, not its address. If the hub's addr
 
 ## Linking hub to blinds
 
-A Norman hub doesn't hold its own room or group setup. Each room is a Norman Dial remote, and each blind is paired to one or more of the remote's groups (buttons 1–5). When a remote joins the hub, its rooms and groups are copied over. The app can rename rooms and groups but can't change which blinds are in them. To change that, use the remote, then run a manual search so the hub picks it up.
+A Norman hub doesn't hold its own room or group setup. Each room is a Norman Dial remote, and each blind is paired to one or more of the remote's groups (buttons 1–5). The hub learns rooms and groups from a manual search after a remote has joined; on this repo's hub the motors themselves seem to report them. The app can rename rooms and groups but can't change which blinds are in them. To change that, use the remote, then run a manual search so the hub picks it up.
 
 These steps come from Norman's [app user guide](docs/norman-app-user-guide.pdf), the [Norman Hub manual](docs/norman-hub-user-manual.pdf) and S:CRAFT's [PowerMotion manual](docs/scraft-powermotion-dial-user-manual.pdf), kept in [docs/](docs/). See [Where rooms and groups come from](API.md#where-rooms-and-groups-come-from) in API.md for how this maps onto the API.
 
@@ -76,17 +76,18 @@ These steps come from Norman's [app user guide](docs/norman-app-user-guide.pdf),
 | Press once | Join a remote to the hub (see below). |
 | Hold 3 s (light goes blue), then within 5 s press and hold for about 1 s | **Manual search** for blinds. The manuals say "press once", but on this repo's hub a quick click isn't enough: the second press has to last about a second. The light flashes blue and white, then goes steady white when it's done, after 3–5 minutes according to the manual. On this repo's hub it has run for 20 minutes or more. Repeat it if the app doesn't show every blind. |
 | Hold 3 s, then press twice | Switch the hub to its own Wi-Fi access point (AP mode), to join it to a new home network from the app (**Hub Info → Home AP Settings**). |
-| Hold 3 s, then press three times | **Factory reset the hub.** This wipes every room and blind. Newer Norman and PowerMotion hubs factory-reset when the button is held for 20 seconds instead, so don't hold it that long on any hub by accident. |
+| Hold for 20 s | **Factory reset the hub.** This wipes every room and blind (the remotes and motors keep their setup). The light flashes red, then goes white, and the hub reports no rooms or blinds until a remote joins (below). Your hub's own manual says hold 3 s, then press three times, but on this repo's hub (firmware 2.0.7.15) that only restarted it or started a search. |
 
-On this repo's hub, a factory reset once found the blinds when nothing else would. Try a manual search first.
+On this repo's hub, a factory reset followed by a proper join (below) is what finally found a replacement motor that months of searches had missed. Try a manual search first. A reset keeps the hub's address and ID, and the rooms and blinds came back with the IDs they had before, so Home Assistant carried on unchanged.
 
 ### Joining a remote (a room) to the hub
 
 1. Hold the remote close to the hub. Press the remote's **Reset** hole (on the back) with a paper clip for 1 second. Its white light flashes.
 2. Press the hub's button once. The remote's blue lights flash.
-3. Press the remote's **Up** button once to accept. The remote's light stays on for 3 seconds when the sync is complete.
-4. Take the remote to the room's shutters and press **☆ (Favorite)** once. The newer Norman and S:CRAFT manuals call this "updating data to all shutters". Your hub's own manual and the app guide leave it out. The shutters may move to their favourite position.
-5. Run a manual search on the hub (above). The app guide recommends having the hub in an open area while it searches.
+3. Press the remote's **☆ (Favorite)** button once to accept. This is what the app guide shows. Other manuals say **Up**, but on this repo's hub a join with Up never completed: the remote's light flashed and stopped, and the hub stayed empty.
+4. Run a manual search on the hub (above). The app guide recommends having the hub in an open area while it searches.
+
+After a factory reset, joining **one** remote this way and searching was enough: the search found the blinds of both rooms, with the room IDs and group memberships they had before. Group names came back as `group1`…`group5` and blind names as `Id xxxx`, so rename them in the app afterwards (or through the API, see [setRoomInfo](API.md#setroominfo)).
 
 ### Re-adding a blind
 
@@ -105,7 +106,7 @@ A motor can carry out commands but never be heard by the hub. In that case **Ref
 
 1. Reboot the motor: hold its button for 3 seconds to switch it off, then 3 seconds to switch it on. It recalibrates for about 45 seconds.
 2. Check that it's paired to the right groups on the remote (above), then run a manual search.
-3. If other blinds in the same room report fine, range is unlikely, and the motor itself may be faulty: it receives but doesn't send. That's what happened to a newly fitted motor on this repo's hub (see open question 8 in [API.md](API.md#open-questions)). Talk to whoever supplied it before factory-resetting the hub, because a reset won't fix a faulty motor and means setting up every room again. The hub manual recommends a repeater in every room if range really is the problem.
+3. Factory-reset the hub (hold its button 20 s), join one remote with ☆ and search (above). On this repo's hub, a newly fitted motor behaved exactly like this for months, and searches never finished. A motor backup to the remote (PowerMotion manual) showed the motor could transmit, and after the reset and a ☆ join the hub found it straight away with real readings (see open question 8 in [API.md](API.md#open-questions)). The hub manual recommends a repeater in every room if range really is the problem.
 
 If you remove a blind's record in the app (shutter → Settings → Advanced Settings → **Delete Shutter**), the motor stays paired to the remote, so it still moves with its room. In HA, its entities go unavailable, and you can delete its device from the device page.
 
