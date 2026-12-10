@@ -9,7 +9,9 @@
   <a href="https://github.com/nsleigh/norman-blinds/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/nsleigh/norman-blinds?style=flat&label=stars&color=c9a227"></a>
 </p>
 
-![Norman Blinds Logo](custom_components/norman_blinds/brand/logo@2x.png)
+<p align="center">
+  <img alt="Norman Blinds Logo" src="custom_components/norman_blinds/brand/logo@2x.png" width="50%">
+</p>
 
 Reverse engineering the Norman Blinds hub protocol to create a Home Assistant integration. It's for the **Gen 1** Norman hub and talks to it directly over your local network; there's no cloud connection.
 
