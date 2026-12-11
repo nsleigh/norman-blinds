@@ -40,6 +40,9 @@ New blinds and rooms added to the hub show up in HA without a restart.
 
 ## Installation
 
+Requires Home Assistant 2026.12.0 or later.
+
+<!-- ha-marketplace:exclude-start -->
 ### HACS (custom repository)
 
 1. In Home Assistant, open **HACS**.
@@ -48,11 +51,10 @@ New blinds and rooms added to the hub show up in HA without a restart.
 4. Search for **Norman Blinds** in HACS, download it, then restart Home Assistant.
 5. Go to **Settings → Devices & services → Add integration** and search for **Norman Blinds**.
 
-Requires Home Assistant 2026.12.0 or later.
-
 ### Manual
 
 Copy `custom_components/norman_blinds` into your Home Assistant `config/custom_components/` directory, restart Home Assistant, then add the integration from **Settings → Devices & services**.
+<!-- ha-marketplace:exclude-end -->
 
 ### Setup
 

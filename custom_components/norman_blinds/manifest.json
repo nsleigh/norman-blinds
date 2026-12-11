@@ -1,6 +1,9 @@
 {
   "domain": "norman_blinds",
   "name": "Norman Blinds",
+  "categories": [
+    "blinds_curtains"
+  ],
   "codeowners": [
     "@nsleigh"
   ],
@@ -10,7 +13,7 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/nsleigh/norman-blinds/issues",
   "requirements": [],
-  "version": "0.5.2",
+  "version": "0.5.3",
   "zeroconf": [
     {
       "type": "_http._tcp.local.",
