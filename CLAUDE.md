@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Home Assistant custom integration (`custom_components/norman_blinds`) for Norman Blinds/Shutters hubs, built by reverse-engineering the hub's local HTTP API (there is no official API). It talks directly to the hub over the local network (`local_polling` IoT class) — no cloud dependency.
 
-There is no linter config or build step. It's installed into Home Assistant via HACS (or manually).
+There is no linter config or build step. It's installed into Home Assistant via the Home Assistant Marketplace (HACS), or manually.
 
 Tests live in `tests/` and run under `pytest-homeassistant` (HA core's own test package, which replaced `pytest-homeassistant-custom-component` from 2026.12), pinned in `requirements_test.txt`. Its version is the Home Assistant version it installs; bump it when moving to a newer HA (HA needs Python 3.14+). CI runs them on every push to main and every PR (`.github/workflows/tests.yml`). Locally:
 

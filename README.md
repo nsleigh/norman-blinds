@@ -43,7 +43,9 @@ New blinds and rooms added to the hub show up in HA without a restart.
 Requires Home Assistant 2026.12.0 or later.
 
 <!-- ha-marketplace:exclude-start -->
-### HACS (custom repository)
+### Home Assistant Marketplace (HACS)
+
+The Home Assistant Marketplace (still widely known as HACS) is where custom integrations are installed. This one isn't in the default Marketplace yet, so add it as a custom repository:
 
 [![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=nsleigh&repository=norman-blinds&category=integration)
 
