@@ -32,6 +32,8 @@ Also see https://github.com/Herbertmt978/Norman-HA-Integration for an alternativ
 - **A Responding sensor for each blind** (diagnostic, connectivity): on when the blind answered its last check, off when it didn't, unknown until it's been checked. A blind that doesn't answer also gets a **repair** under **Settings → Repairs**, which goes away once it answers. A motor can carry on moving while the hub can't hear it, and its battery and signal then just stay at what the hub last stored, so this is the only sign.
 - **An optional daily check**: at 03:30 each day, the integration asks every blind for its readings, one at a time, 30 seconds apart. The blinds don't move. This keeps battery levels current and catches a blind the hub can't hear within a day. Turn it on under **Daily blind check** in **Configure**.
 - **A repair when the hub suddenly reports nothing.** If a hub that had blinds reports no rooms or blinds (which is what a factory reset looks like), a repair explains how to join a remote and search again. The rooms and blinds come back with their old IDs, and the repair goes away.
+- **Discovery.** HA finds the hub on your network and offers to add it, and follows it if its address changes (see [Setup](#setup)).
+- **Diagnostics** to attach to a bug report (see [Troubleshooting](#troubleshooting)).
 - **Options** (**Settings → Devices & services → Norman Blinds → Configure**): the tilt rooms (above), the daily blind check (above), and the Favorite position, which sets the position HA records after the Favorite button. See [Room presets](API.md#room-presets) in API.md.
 
 New blinds and rooms added to the hub show up in HA without a restart.
@@ -54,12 +56,14 @@ Copy `custom_components/norman_blinds` into your Home Assistant `config/custom_c
 
 ### Setup
 
-The integration asks for:
+HA should find the hub by itself: it announces itself on the network as `NORMANHUB_` followed by the last 6 hex digits of its MAC address, and HA shows it under **Settings → Devices & services → Discovered**. Choose **Add**. If the hub doesn't accept the factory password, HA asks for it.
+
+HA only hears the announcement if it's on the same network (subnet or VLAN) as the hub, or your router forwards mDNS between them. Otherwise, add the integration by hand. It asks for:
 
 - **Host**: the hub's IP address or its mDNS name, e.g. `NORMANHUB_9DDD2D.local` (`NORMANHUB_` followed by the last 6 hex digits of its MAC address).
 - **Password**: leave it as `123456789`. Every hub seen so far uses it, and it doesn't appear to be changeable.
 
-The integration identifies the hub by its ID, not its address. If the hub's address changes, open the integration and choose **Reconfigure** to enter the new one; HA refuses it if a different hub answers there.
+The integration identifies the hub by its ID, not its address. If the hub's address changes and HA can hear its announcement, HA updates the address by itself. Otherwise, open the integration and choose **Reconfigure** to enter the new one; HA refuses it if a different hub answers there.
 
 ## Limitations
 
@@ -67,6 +71,12 @@ The integration identifies the hub by its ID, not its address. If the hub's addr
 - **Only eight positions.** The hub supports 0, 12, 25, 37, 50, 65, 81 and 100 on its scale, so HA snaps a requested position to the nearest one. See [Positions](API.md#positions) in API.md.
 - **No stop.** A blind can't be stopped mid-move; no stop command is known for the hub.
 - **Polling, not push.** The hub never sends updates, so HA polls it every 30 seconds, and about 5 seconds after each command.
+
+## Troubleshooting
+
+- **The hub keeps failing with HTTP 500, or stops answering.** The hub's web server can get stuck even though the hub still answers on port 80. Power-cycle the hub, wait for its light to go steady white, then reload the integration. The integration sends the hub one request at a time to avoid this.
+- **A command was accepted but a blind didn't move.** The hub can't confirm that a motor received a command. Check the blind's battery and **Responding** sensor, and its range to the hub. Norman USB repeaters extend the range; the [hub manual](docs/norman-hub-user-manual.pdf) recommends one in each room if the signal has to cross floors. The hub talks to the blinds on Norman's own 2.4 GHz radio, not Bluetooth, so ESPHome Bluetooth proxies can't help.
+- **Reporting a problem.** Download the diagnostics (**Settings → Devices & services → Norman Blinds → ⋮ → Download diagnostics**) and attach them to the issue. They include the hub's room and blind data, with the address, password, hub ID and every room, group and blind name removed.
 
 ## Linking hub to blinds
 

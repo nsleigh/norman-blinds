@@ -6,11 +6,12 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant import config_entries
+from homeassistant import config_entries, data_entry_flow
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PASSWORD
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.helpers.selector import (
     BooleanSelector,
     SelectOptionDict,
@@ -51,6 +52,15 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Norman Blinds."""
 
     VERSION = 1
+
+    def __init__(self) -> None:
+        """Start a flow."""
+
+        # Set by zeroconf discovery: the hub's address and name, and the
+        # password that worked (None until one has).
+        self._discovered_host: str | None = None
+        self._discovered_name: str | None = None
+        self._discovered_password: str | None = None
 
     @staticmethod
     @callback
@@ -109,6 +119,97 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=DATA_SCHEMA,
+            errors=errors,
+        )
+
+    async def async_step_zeroconf(
+        self, discovery_info: ZeroconfServiceInfo
+    ) -> ConfigFlowResult:
+        """Handle a hub found by its mDNS announcement (NORMANHUB_xxxxxx)."""
+
+        host = discovery_info.host
+        name = discovery_info.name.split(".", 1)[0]
+        if ":" in host:
+            # The hub's API is reached over IPv4.
+            return self.async_abort(reason="not_ipv4_address")
+        # Already set up at this address: nothing to do, and no login needed.
+        self._async_abort_entries_match({CONF_HOST: host})
+
+        # Find out which hub this is. Try the factory password, then the
+        # passwords of the hubs already set up, so a known hub at a new address
+        # is recognised even if its password was changed.
+        passwords = [DEFAULT_PASSWORD]
+        for entry in self._async_current_entries(include_ignore=False):
+            password = entry.data.get(CONF_PASSWORD)
+            if password and password not in passwords:
+                passwords.append(password)
+        for password in passwords:
+            error, hub_id = await self._async_validate(host, password)
+            if error == "invalid_auth":
+                continue
+            if error:
+                return self.async_abort(reason=error)
+            await self.async_set_unique_id(hub_id or host)
+            self._async_update_moved_hub(host)
+            self._discovered_password = password
+            break
+
+        self._discovered_host = host
+        self._discovered_name = name
+        self.context["title_placeholders"] = {"name": name}
+        return await self.async_step_zeroconf_confirm()
+
+    @callback
+    def _async_update_moved_hub(self, host: str) -> None:
+        """If the discovered hub is already set up, follow it to its new address.
+
+        Aborts the flow when the hub is known (or ignored).
+        """
+
+        for entry in self._async_current_entries(include_ignore=True):
+            if entry.unique_id != self.unique_id:
+                continue
+            if entry.source != config_entries.SOURCE_IGNORE and entry.data.get(CONF_HOST) != host:
+                old_host = entry.data.get(CONF_HOST)
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    # The title is the address unless the user renamed it.
+                    title=host if entry.title == old_host else entry.title,
+                    data={**entry.data, CONF_HOST: host},
+                )
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            raise data_entry_flow.AbortFlow("already_configured")
+
+    async def async_step_zeroconf_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Confirm adding a discovered hub, asking for its password if needed."""
+
+        assert self._discovered_host is not None
+        host = self._discovered_host
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            password = self._discovered_password or user_input[CONF_PASSWORD]
+            error, hub_id = await self._async_validate(host, password)
+            if error:
+                errors["base"] = error
+            else:
+                await self.async_set_unique_id(hub_id or host, raise_on_progress=False)
+                self._async_update_moved_hub(host)
+                return self.async_create_entry(
+                    title=host, data={CONF_HOST: host, CONF_PASSWORD: password}
+                )
+
+        schema = (
+            vol.Schema({})
+            if self._discovered_password is not None
+            else vol.Schema({vol.Required(CONF_PASSWORD): str})
+        )
+        return self.async_show_form(
+            step_id="zeroconf_confirm",
+            data_schema=schema,
+            description_placeholders={"name": self._discovered_name or host, "host": host},
             errors=errors,
         )
 

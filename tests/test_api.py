@@ -628,3 +628,41 @@ async def test_rejected_favorite_schedules_no_record() -> None:
     with pytest.raises(NormanBlindsCommandError):
         await client.async_room_favorite(STUDY_ID, 65, record_delay=0)
     assert client._pending_records == {}
+
+
+# --- one request at a time -------------------------------------------------------
+
+
+async def test_requests_never_overlap() -> None:
+    """Concurrent callers (poll, command, search) reach the hub one at a time."""
+
+    client, session = make_client({})
+    active = 0
+    most = 0
+    real_post = session.post
+
+    class Tracked(FakeResponse):
+        async def __aenter__(self) -> FakeResponse:
+            nonlocal active, most
+            active += 1
+            most = max(most, active)
+            await asyncio.sleep(0.01)
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            nonlocal active
+            active -= 1
+
+    def post(url: str, json: dict[str, Any], timeout: Any = None) -> FakeResponse:
+        answer = real_post(url, json, timeout)
+        tracked = Tracked(answer.status, answer._body)  # noqa: SLF001
+        return tracked
+
+    session.post = post  # type: ignore[method-assign]
+    await client._login()  # noqa: SLF001
+    await asyncio.gather(
+        client.async_get_combined_state(),
+        client.async_set_window_position(15566, 37),
+        client.async_get_window_info(),
+    )
+    assert most == 1

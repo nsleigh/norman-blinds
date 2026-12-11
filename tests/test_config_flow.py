@@ -302,3 +302,145 @@ async def test_reconfigure_rekeys_a_legacy_entry(
     assert result["reason"] == "reconfigure_successful"
     assert legacy_entry.unique_id == HUB_ID
     assert legacy_entry.data[CONF_HOST] == NEW_HOST
+
+
+# --- zeroconf discovery ------------------------------------------------------------
+
+from ipaddress import ip_address  # noqa: E402
+
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo  # noqa: E402
+
+
+def discovery(host: str = HOST) -> ZeroconfServiceInfo:
+    """The hub's mDNS announcement, as seen from a Mac on its network."""
+
+    return ZeroconfServiceInfo(
+        ip_address=ip_address(host),
+        ip_addresses=[ip_address(host)],
+        hostname="NORMANHUB_9DDD2D.local.",
+        name="NORMANHUB_9DDD2D._http._tcp.local.",
+        port=80,
+        type="_http._tcp.local.",
+        properties={},
+    )
+
+
+async def test_zeroconf_adds_a_new_hub(hass: HomeAssistant) -> None:
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery()
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "zeroconf_confirm"
+        # The factory password worked, so nothing to ask.
+        assert not result["data_schema"].schema
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == HOST
+    assert result["data"] == {CONF_HOST: HOST, CONF_PASSWORD: DEFAULT_PASSWORD}
+    assert result["result"].unique_id == HUB_ID
+
+
+async def test_zeroconf_asks_for_a_changed_password(hass: HomeAssistant) -> None:
+    validate = AsyncMock(side_effect=[NormanBlindsAuthError, combined_state()])
+    with patch(VALIDATE, validate):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery()
+        )
+        assert result["step_id"] == "zeroconf_confirm"
+        assert CONF_PASSWORD in result["data_schema"].schema
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_PASSWORD: "changed"}
+        )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {CONF_HOST: HOST, CONF_PASSWORD: "changed"}
+    assert result["result"].unique_id == HUB_ID
+
+
+async def test_zeroconf_follows_a_known_hub_to_its_new_address(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    config_entry.add_to_hass(hass)
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery(NEW_HOST)
+        )
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert config_entry.data[CONF_HOST] == NEW_HOST
+    assert config_entry.title == NEW_HOST
+
+
+async def test_zeroconf_keeps_a_renamed_title(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(config_entry, title="Shutters")
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
+        await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery(NEW_HOST)
+        )
+    await hass.async_block_till_done()
+
+    assert config_entry.data[CONF_HOST] == NEW_HOST
+    assert config_entry.title == "Shutters"
+
+
+async def test_zeroconf_same_address_needs_no_login(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    config_entry.add_to_hass(hass)
+    validate = AsyncMock(return_value=combined_state())
+    with patch(VALIDATE, validate):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery()
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    validate.assert_not_called()
+
+
+async def test_zeroconf_tries_a_configured_password(hass: HomeAssistant) -> None:
+    """A known hub with a changed password is still recognised at a new address."""
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, title=HOST, unique_id=HUB_ID, data={CONF_HOST: HOST, CONF_PASSWORD: "changed"}
+    )
+    entry.add_to_hass(hass)
+    validate = AsyncMock(side_effect=[NormanBlindsAuthError, combined_state()])
+    with patch(VALIDATE, validate):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery(NEW_HOST)
+        )
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "already_configured"
+    assert entry.data == {CONF_HOST: NEW_HOST, CONF_PASSWORD: "changed"}
+
+
+async def test_zeroconf_unreachable_hub_aborts(hass: HomeAssistant) -> None:
+    with patch(VALIDATE, AsyncMock(side_effect=ClientError)):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery()
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "cannot_connect"
+
+
+async def test_zeroconf_ignored_hub_is_not_offered_again(hass: HomeAssistant) -> None:
+    MockConfigEntry(
+        domain=DOMAIN, unique_id=HUB_ID, source=config_entries.SOURCE_IGNORE, data={}
+    ).add_to_hass(hass)
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery()
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"

@@ -10,6 +10,13 @@
           "password": "Password"
         }
       },
+      "zeroconf_confirm": {
+        "title": "Add the discovered Norman hub",
+        "description": "Found the Norman hub {name} at {host}. If it asks for a password, the hub didn't accept the factory password; enter the one you set.",
+        "data": {
+          "password": "Password"
+        }
+      },
       "reauth_confirm": {
         "title": "Re-authenticate with your Norman hub",
         "description": "The hub at {host} rejected the login. If you haven't changed the password, the hub itself may be stuck: power-cycle it, then submit the same password again.",
@@ -35,8 +42,12 @@
       "already_configured": "This hub is already configured",
       "reauth_successful": "Re-authentication was successful",
       "wrong_hub": "A different Norman hub answered at that address. To add another hub, add the integration again instead.",
-      "reconfigure_successful": "Reconfiguration was successful"
-    }
+      "reconfigure_successful": "Reconfiguration was successful",
+      "not_ipv4_address": "Only IPv4 addresses are supported for the Norman hub",
+      "cannot_connect": "Failed to connect to the Norman hub",
+      "unknown": "Unexpected error"
+    },
+    "flow_title": "{name}"
   },
   "entity": {
     "button": {

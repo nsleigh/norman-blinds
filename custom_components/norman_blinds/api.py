@@ -59,6 +59,10 @@ class NormanBlindsApiClient:
         self._host = host.rstrip("/")
         self._password = password
         self._login_lock = asyncio.Lock()
+        # One hub request at a time: the hub's web server handles requests
+        # one by one and has been seen to wedge (HTTP 500 until power-cycled).
+        # Taken before the login lock, never inside it.
+        self._request_lock = asyncio.Lock()
         self._logged_in = False
         self._app_version = DEFAULT_APP_VERSION
         self._gateway_info: dict[str, Any] = {}
@@ -202,7 +206,25 @@ class NormanBlindsApiClient:
         if not self._logged_in:
             await self._login()
 
+    async def _relogin(self) -> None:
+        """Force a fresh login, between other hub requests."""
+
+        async with self._request_lock:
+            await self._login(force=True)
+
     async def _request(
+        self,
+        endpoint: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        timeout: ClientTimeout | None = None,
+    ) -> Any:
+        """POST to the gateway, one request at a time."""
+
+        async with self._request_lock:
+            return await self._request_locked(endpoint, payload, timeout=timeout)
+
+    async def _request_locked(
         self,
         endpoint: str,
         payload: dict[str, Any] | None = None,
@@ -211,7 +233,10 @@ class NormanBlindsApiClient:
         allow_retry: bool = True,
         timeout: ClientTimeout | None = None,
     ) -> Any:
-        """POST to the gateway, refreshing authentication on 401."""
+        """POST to the gateway, refreshing authentication on 401.
+
+        Caller must hold the request lock.
+        """
 
         await self._ensure_login()
         url = self._build_url(endpoint)
@@ -237,7 +262,7 @@ class NormanBlindsApiClient:
                 if not allow_reauth:
                     raise NormanBlindsAuthError("Authentication failed after retry")
                 await self._login(force=True)
-                return await self._request(
+                return await self._request_locked(
                     endpoint, payload, allow_reauth=False, allow_retry=allow_retry, timeout=timeout
                 )
 
@@ -261,7 +286,7 @@ class NormanBlindsApiClient:
                 if str(error_code) == "-2" and allow_retry:
                     LOGGER.info("Retrying %s after forced login due to gateway error code -2", endpoint)
                     await self._login(force=True)
-                    return await self._request(
+                    return await self._request_locked(
                         endpoint,
                         payload,
                         allow_reauth=False,
@@ -279,7 +304,7 @@ class NormanBlindsApiClient:
                         # Session rejected: log in again and retry once.
                         LOGGER.info("Retrying %s after forced login due to errorCode -13", endpoint)
                         await self._login(force=True)
-                        return await self._request(
+                        return await self._request_locked(
                             endpoint,
                             payload,
                             allow_reauth=False,
@@ -307,7 +332,7 @@ class NormanBlindsApiClient:
             LOGGER.debug("Unexpected room payload: %s", payload)
             if allow_retry:
                 LOGGER.info("Retrying room fetch after forcing login due to malformed payload")
-                await self._login(force=True)
+                await self._relogin()
                 return await self.async_get_room_info(allow_retry=False)
             raise NormanBlindsApiError("Malformed room data from gateway")
         return rooms
@@ -325,7 +350,7 @@ class NormanBlindsApiClient:
             LOGGER.debug("Unexpected window payload: %s", payload)
             if allow_retry:
                 LOGGER.info("Retrying window fetch after forcing login due to malformed payload")
-                await self._login(force=True)
+                await self._relogin()
                 return await self.async_get_window_info(allow_retry=False)
             raise NormanBlindsApiError("Malformed window data from gateway")
         return windows
