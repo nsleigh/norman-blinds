@@ -1,4 +1,10 @@
+<p align="center">
+  <img alt="Norman Blinds Logo" src="custom_components/norman_blinds/brand/logo@2x.png" width="50%">
+</p>
+
 # Norman Blinds
+
+A Home Assistant integration for the **Gen 1** Norman Blinds hub. It talks to the hub directly over your local network; there's no cloud connection. The hub has no official API, so this is built on a reverse-engineered one, documented in [API.md](API.md).
 
 <p align="center">
   <a href="https://github.com/nsleigh/norman-blinds/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/nsleigh/norman-blinds?label=release&color=3b6fd6"></a>
@@ -10,12 +16,6 @@
   <a href="https://github.com/nsleigh/norman-blinds/releases"><img alt="downloads" src="https://img.shields.io/github/downloads/nsleigh/norman-blinds/total?label=downloads&color=3b6fd6"></a>
   <a href="https://github.com/nsleigh/norman-blinds/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/nsleigh/norman-blinds?style=flat&label=stars&color=c9a227"></a>
 </p>
-
-<p align="center">
-  <img alt="Norman Blinds Logo" src="custom_components/norman_blinds/brand/logo@2x.png" width="50%">
-</p>
-
-A Home Assistant integration for the **Gen 1** Norman Blinds hub. It talks to the hub directly over your local network; there's no cloud connection. The hub has no official API, so this is built on a reverse-engineered one, documented in [API.md](API.md).
 
 If you stumble across this and want help setting it up, raise an issue.
 
