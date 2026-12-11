@@ -45,11 +45,11 @@ Requires Home Assistant 2026.12.0 or later.
 <!-- ha-marketplace:exclude-start -->
 ### HACS (custom repository)
 
-1. In Home Assistant, open **HACS**.
-2. Open the three-dot menu (top right) and choose **Custom repositories**.
-3. Add `https://github.com/nsleigh/norman-blinds` with type **Integration**.
-4. Search for **Norman Blinds** in HACS, download it, then restart Home Assistant.
-5. Go to **Settings → Devices & services → Add integration** and search for **Norman Blinds**.
+[![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=nsleigh&repository=norman-blinds&category=integration)
+
+1. Click the button above (it opens HACS with this repository pre-filled), or in Home Assistant open **HACS → ⋮ → Custom repositories** and add `https://github.com/nsleigh/norman-blinds` with type **Integration**.
+2. Open **Norman Blinds** in HACS, download it, then restart Home Assistant.
+3. Add the integration (below).
 
 ### Manual
 
@@ -60,7 +60,11 @@ Copy `custom_components/norman_blinds` into your Home Assistant `config/custom_c
 
 HA should find the hub by itself: it announces itself on the network as `NORMANHUB_` followed by the last 6 hex digits of its MAC address, and HA shows it under **Settings → Devices & services → Discovered**. Choose **Add**. If the hub doesn't accept the factory password, HA asks for it.
 
-HA only hears the announcement if it's on the same network (subnet or VLAN) as the hub, or your router forwards mDNS between them. Otherwise, add the integration by hand. It asks for:
+HA only hears the announcement if it's on the same network (subnet or VLAN) as the hub, or your router forwards mDNS between them. Otherwise, add the integration by hand:
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=norman_blinds)
+
+or go to **Settings → Devices & services → Add integration** and search for **Norman Blinds**. It asks for:
 
 - **Host**: the hub's IP address or its mDNS name, e.g. `NORMANHUB_9DDD2D.local` (`NORMANHUB_` followed by the last 6 hex digits of its MAC address).
 - **Password**: leave it as `123456789`. Every hub seen so far uses it, and it doesn't appear to be changeable.
