@@ -10,6 +10,7 @@ Each fact is tagged with where it comes from:
 | **[ref]** | Taken from the gen1 client in [Herbertmt978/Norman-HA-Integration](https://github.com/Herbertmt978/Norman-HA-Integration), which talks to the same hub. |
 | **[inferred]** | Worked out from the data here, but not yet confirmed by a test. |
 | **[app]** | Seen in a capture of the official iOS app's traffic to this hub (2026-11-04 and 2026-12-09, via an HTTP proxy). |
+| **[firmware]** | Read from the hub's own software — the `cmd_agent` binary (not stripped) and the `/etc/shutter` scripts, copied off the hub over its serial console. See [HUB-INTERNALS.md](HUB-INTERNALS.md). |
 | **[manual]** | From Norman's printed documentation, kept in [docs/](docs/): the *Norman Remote Control APP User Guide* ([norman-app-user-guide.pdf](docs/norman-app-user-guide.pdf), NMAPP2021V1EN, 2021), the Norman Hub user manual ([norman-hub-user-manual.pdf](docs/norman-hub-user-manual.pdf)), and S:CRAFT's *PowerMotion User Manual* ([scraft-powermotion-dial-user-manual.pdf](docs/scraft-powermotion-dial-user-manual.pdf), 2019) for the MS4 motor and Norman Dial remote. |
 
 The Gen 2 **ShadeAuto** hub (`com.norman.SmartShutter`) uses a different protocol on port 10123. This document doesn't cover it.
@@ -139,7 +140,10 @@ Content-Type: application/json
 | `latitude`, `longitude`, `timezone` | Location settings from the app. These drive the hub's own sunrise/sunset schedules. **[inferred]** |
 | `sunrise`, `sunset` | Unix timestamps for today. **[observed]** |
 | `needUpdate` | `"1"` when a hub firmware update is available. **[inferred]** |
-| `initiated`, `admin`, `leave`, `version_control` | Meaning not known. |
+| `initiated` | A string flag, `"0"` or `"1"` (whether the hub has been set up). **[firmware]** |
+| `admin` | Whether a client holds the app's **Edit Mode** (`AdminLogin`). `cmd_agent` builds this field from an in-memory variable it sets in the `AdminLogin`/`AdminLogout` path, so it reflects live session state, not stored config. **[firmware]** |
+| `leave` | A separate "leave home" / away-mode flag, built the same way from its own in-memory variable. **[firmware]** |
+| `version_control` | Always `0`: `cmd_agent` builds it with a hard-coded literal `0`, wired to nothing. **[firmware]** |
 
 **Failure:**
 
@@ -586,8 +590,9 @@ The whole set of `/cgi-bin/cgi/` paths the hub program (`/usr/bin/cmd_agent`, se
 [HUB-INTERNALS.md](HUB-INTERNALS.md)) dispatches on — recovered from its disassembly — is
 below. The app and this integration use only the ones documented above; the rest handle
 scenes, schedules, Wi-Fi, location and firmware. Request fields are the JSON keys each
-handler reads; most sub-commands are selected by an `action` (or `Type`) field. Meanings
-are inferred from the handler names and keys unless marked otherwise.
+handler reads; most sub-commands are selected by an `action` (or `Type`) field. The path
+list and the fields are **[firmware]** (read from the binary); meanings are inferred from
+the handler names and keys unless marked otherwise.
 
 | Path | Sub-commands | Request fields | Purpose |
 |------|--------------|----------------|---------|
@@ -629,7 +634,7 @@ Mode") takes an empty body. Any "engineering mode" in the app is therefore an ap
 not a separate hub credential: disassembly of `cmd_agent` (not stripped) shows no
 engineering/service function or password — the string `engineer` appears nowhere in the
 hub's code or config, and the only password check in the binary is `GatewayLogin` against
-`/var/www/cgi-bin/.pw`. **[observed]**
+`/var/www/cgi-bin/.pw`. **[firmware]**
 
 ---
 
@@ -722,7 +727,7 @@ This integration shows covers in tilt rooms as tilt in HA rather than position: 
 | `errorCode: -16` | `GatewayLogin` | Both `app_version` and MCU firmware fail the check — `APP & MCU firmware not match!`. | Send a current `app_version`; if it persists, the hub firmware is mid-update. **[observed]** |
 | other nonzero `errorCode` | `RemoteControl` | Command rejected. | Report the failure. **[ref]** |
 
-The `GatewayLogin` codes `-13`, `-14`, `-15`, `-16` are a **version/firmware-compatibility family**, decoded by disassembling `cmd_agent` (not stripped; see [HUB-INTERNALS.md](HUB-INTERNALS.md)) and confirmed with live logins on 2026-12-10. In the handler, the password is checked separately (a mismatch returns `-1`), then a status byte is built: bit 0 = app-version mismatch, bit 1 = MCU-firmware mismatch, giving `-14` / `-15` / `-16`; a missing `app_version` field short-circuits to `-13`. The hub strings quoted above are its own.
+The `GatewayLogin` codes `-13`, `-14`, `-15`, `-16` are a **version/firmware-compatibility family**, decoded by disassembling `cmd_agent` (not stripped; see [HUB-INTERNALS.md](HUB-INTERNALS.md)) and confirmed with live logins on 2026-12-10. In the handler, the password is checked separately (a mismatch returns `-1`), then a status byte is built: bit 0 = app-version mismatch, bit 1 = MCU-firmware mismatch, giving `-14` / `-15` / `-16`; a missing `app_version` field short-circuits to `-13`. The hub strings quoted above are its own. **[firmware] [observed]**
 
 Note that the error field has two different names. Data endpoints report expired sessions as **`error`**, while login and control use **`errorCode`**. **[observed]**
 
@@ -762,7 +767,7 @@ Up to v0.3.7, this integration treated only `-15` as transient on login and ever
 2. **Per-group entities.** Because `Lid` 0–2 move a single group, Left, Middle and Right could each become their own entity, without needing `type: "window"`.
 3. **What does `errorCode: -12` mean exactly?** Mostly answered for the login family by disassembling `cmd_agent` (see [Error codes](#error-codes-and-failure-modes) and [HUB-INTERNALS.md](HUB-INTERNALS.md)): `-1` is a wrong password, and `-13`/`-14`/`-15`/`-16` are an app-version / MCU-firmware compatibility family. `-12` is still unconfirmed — it's a generic error path in the handler and was seen once (2026-10-18) as a stuck login that a reload didn't clear.
 4. **Endpoints that aren't documented yet.** The 2026-11-04 capture found `getSceneInfo`, `getScheduleInfo` and `UploadGPS`, and showed the drops aren't caused by schedules. Still not captured: creating a schedule or scene (the record formats), and the hub settings and firmware screens.
-5. **The meaning of `initiated`, `admin`, `leave` and `version_control`** in the login response. The app has an **Operation Mode**, which any number of users can be in at once, and an **Edit Mode**, which only one user can be in at a time (needed to edit scenes and schedules). `AdminLogin` is Edit Mode: the app sends it before deleting a shutter (2026-12-09). `admin` in the login response is probably whether someone is already in Edit Mode. **[manual] [app] [inferred]**
+5. **Resolved (2026-12-11):** the meaning of `initiated`, `admin`, `leave` and `version_control` in the login response, from disassembling the handler in `cmd_agent` (see the [login field table](#gatewaylogin) and [HUB-INTERNALS.md](HUB-INTERNALS.md)). `admin` is whether a client holds the app's **Edit Mode** (`AdminLogin`); `leave` is a separate "leave home" / away flag; `initiated` is a `"0"`/`"1"` setup flag; and `version_control` is always `0` (a hard-coded literal, wired to nothing). The app's **Operation Mode** (any number of users) vs **Edit Mode** (one at a time, needed to edit scenes and schedules) maps onto `admin`. **[firmware]**
 6. **Does `type: "window"` record positions?** `fullclose` does and `Favorite` doesn't (tested 2026-11-04). On 2026-12-09 a `window` command to `100` for a blind already at `100` (stored `37`) was followed by a stored `100`, but it was sent just after a `Lid: 9` close, and another blind's stored position changed at the same time. So that may have been a motor reporting back. Retest on a blind whose stored position is stale, with no other command in the previous two minutes.
 7. **Where is the favourite position stored?** Not in anything the API returns. The hub doesn't record it after a `Favorite` command, nothing in `getRoomInfo` or `getWindowInfo` holds it (`scenes[].Position` is `0` everywhere), and the official app never reads it either. The manuals answer most of this: the favourite is set on the remote ("Setup My Favourite") for each group, and is copied to the hub when the remote joins. So it lives in the remote and the motors, and isn't exposed by the API. An integration has to be told the position (this one has a **Favorite position** option). **[app] [observed] [manual]**
 8. **Resolved (2026-12-10): why didn't the Study Right motor answer the hub?** A new motor fitted in that shutter moved for the remote and for room commands, but the hub never heard from it: its record (`ab36`) kept the pairing placeholders, `search` timed out, and after the record was deleted no search found it. Searches on this hub often ran for 20 minutes or more, and once overnight, without finishing. A motor backup to the Study remote worked, so the motor could transmit, and the fault was on the hub's side. A factory reset (button held 20 s), then joining the Study remote with ☆ and a manual search, found it at once as `2b81` (11137) with real readings (battery 99, `Rssi` 63). Joins with **Up** instead of ☆ never completed after the reset. **[inferred]** The hub's earlier setup probably came from a join that never completed, so it could command the motors it already knew but not hear new ones. **[observed] [inferred]**
