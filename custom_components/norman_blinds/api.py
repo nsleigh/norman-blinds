@@ -145,18 +145,18 @@ class NormanBlindsApiClient:
             if response.status in (401, 403):
                 raise NormanBlindsAuthError("Invalid credentials for Norman gateway")
             response.raise_for_status()
-            login_body = await response.text()
-            LOGGER.debug(
-                "Login response status: %s, headers: %s, body: %s",
-                response.status,
-                dict(response.headers),
-                login_body,
-            )
             login_data: Any | None = None
             try:
                 login_data = await response.json(content_type=None)
             except Exception:  # pylint: disable=broad-except
                 login_data = None
+
+            # Never log the headers (they carry the session cookie) or the body.
+            LOGGER.debug(
+                "Login response status: %s, errorCode: %s",
+                response.status,
+                login_data.get("errorCode") if isinstance(login_data, dict) else None,
+            )
 
             if isinstance(login_data, dict):
                 error_code = login_data.get("errorCode", 0)
@@ -250,13 +250,8 @@ class NormanBlindsApiClient:
             url, json=payload or {}, timeout=timeout or self._timeout
         ) as response:
             body_text = await response.text()
-            LOGGER.debug(
-                "Response status for %s: %s, headers: %s, body: %s",
-                endpoint,
-                response.status,
-                dict(response.headers),
-                body_text,
-            )
+            # Never log the headers (they carry the session cookie) or the body.
+            LOGGER.debug("Response status for %s: %s", endpoint, response.status)
             if response.status == 401:
                 LOGGER.info("Session expired, retrying login")
                 if not allow_reauth:
@@ -277,7 +272,13 @@ class NormanBlindsApiClient:
                 )
                 data = body_text
 
-            LOGGER.debug("Received response from %s: %s", endpoint, data)
+            if isinstance(data, dict):
+                LOGGER.debug(
+                    "Response from %s: error: %s, errorCode: %s",
+                    endpoint,
+                    data.get("error"),
+                    data.get("errorCode"),
+                )
 
             # Some gateway endpoints return {"error": -2} when auth expires without an HTTP 401.
             if isinstance(data, dict) and "error" in data:
@@ -329,7 +330,7 @@ class NormanBlindsApiClient:
             rooms = payload
 
         if not isinstance(rooms, list):
-            LOGGER.debug("Unexpected room payload: %s", payload)
+            LOGGER.debug("Unexpected room payload type: %s", type(rooms).__name__)
             if allow_retry:
                 LOGGER.info("Retrying room fetch after forcing login due to malformed payload")
                 await self._relogin()
@@ -347,7 +348,7 @@ class NormanBlindsApiClient:
             windows = payload
 
         if not isinstance(windows, list):
-            LOGGER.debug("Unexpected window payload: %s", payload)
+            LOGGER.debug("Unexpected window payload type: %s", type(windows).__name__)
             if allow_retry:
                 LOGGER.info("Retrying window fetch after forcing login due to malformed payload")
                 await self._relogin()
