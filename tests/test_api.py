@@ -115,6 +115,25 @@ async def test_login_once_and_store_gateway_info() -> None:
     assert client.gateway_info == GATEWAY_INFO
 
 
+async def test_debug_log_has_no_session_or_hub_data(caplog: pytest.LogCaptureFixture) -> None:
+    login = FakeResponse(200, LOGIN_OK)
+    rooms = FakeResponse(200, {"rooms": ROOMS})
+    for response in (login, rooms):
+        response.headers = {"Set-Cookie": "session=cookie-value"}
+    client, _ = make_client(
+        # The first answer is malformed, to cover that log line too.
+        {LOGIN_ENDPOINT: [login], ROOM_INFO_ENDPOINT: [{"oops": "private-name"}, rooms]}
+    )
+
+    with caplog.at_level("DEBUG", logger="custom_components.norman_blinds"):
+        await client.async_get_combined_state()
+
+    assert "Login response status: 200, errorCode: 0" in caplog.text
+    names = [room["Name"] for room in ROOMS] + [window["Name"] for window in WINDOWS]
+    for private in ["cookie-value", "secret", "private-name", HUB_ID, *names]:
+        assert private not in caplog.text
+
+
 @pytest.mark.parametrize(
     ("host", "expected"),
     [

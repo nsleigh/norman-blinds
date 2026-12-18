@@ -25,6 +25,7 @@ from .conftest import GATEWAY_INFO, HOST, HUB_ID, PASSWORD, combined_state
 
 VALIDATE = "custom_components.norman_blinds.config_flow.NormanBlindsApiClient.async_get_combined_state"
 GATEWAY = "custom_components.norman_blinds.config_flow.NormanBlindsApiClient.gateway_info"
+CLIENT = "custom_components.norman_blinds.config_flow.NormanBlindsApiClient"
 NEW_HOST = "192.168.1.77"
 
 
@@ -405,22 +406,77 @@ async def test_zeroconf_same_address_needs_no_login(
     validate.assert_not_called()
 
 
-async def test_zeroconf_tries_a_configured_password(hass: HomeAssistant) -> None:
-    """A known hub with a changed password is still recognised at a new address."""
-
+def changed_password_entry(hass: HomeAssistant) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN, title=HOST, unique_id=HUB_ID, data={CONF_HOST: HOST, CONF_PASSWORD: "changed"}
     )
     entry.add_to_hass(hass)
-    validate = AsyncMock(side_effect=[NormanBlindsAuthError, combined_state()])
-    with patch(VALIDATE, validate):
+    return entry
+
+
+async def test_zeroconf_never_sends_a_saved_password(hass: HomeAssistant) -> None:
+    """A moved hub with a changed password is recognised once the user types it."""
+
+    entry = changed_password_entry(hass)
+    with patch(CLIENT) as client:
+        client.return_value.gateway_info = GATEWAY_INFO
+        client.return_value.async_get_combined_state = AsyncMock(
+            side_effect=[NormanBlindsAuthError, combined_state()]
+        )
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery(NEW_HOST)
+        )
+        assert result["step_id"] == "zeroconf_confirm"
+        assert [call.args[1:] for call in client.call_args_list] == [(NEW_HOST, DEFAULT_PASSWORD)]
+        assert entry.data[CONF_HOST] == HOST
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_PASSWORD: "typed"}
+        )
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "already_configured"
+    assert entry.data == {CONF_HOST: NEW_HOST, CONF_PASSWORD: "typed"}
+
+
+async def test_zeroconf_impostor_does_not_move_a_hub_with_a_changed_password(
+    hass: HomeAssistant,
+) -> None:
+    """Accepting the factory password and claiming a known hubId isn't enough."""
+
+    entry = changed_password_entry(hass)
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
         result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery(NEW_HOST)
         )
     await hass.async_block_till_done()
 
     assert result["reason"] == "already_configured"
-    assert entry.data == {CONF_HOST: NEW_HOST, CONF_PASSWORD: "changed"}
+    assert entry.data == {CONF_HOST: HOST, CONF_PASSWORD: "changed"}
+
+
+async def test_password_fields_are_masked(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    config_entry.add_to_hass(hass)
+    forms = [
+        await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        ),
+        await config_entry.start_reauth_flow(hass),
+        await config_entry.start_reconfigure_flow(hass),
+    ]
+    with patch(VALIDATE, AsyncMock(side_effect=NormanBlindsAuthError)):
+        forms.append(
+            await hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery(NEW_HOST)
+            )
+        )
+    assert [form["step_id"] for form in forms] == [
+        "user", "reauth_confirm", "reconfigure", "zeroconf_confirm"
+    ]
+    for form in forms:
+        assert form["data_schema"].schema[CONF_PASSWORD].config["type"] == "password"
 
 
 async def test_zeroconf_unreachable_hub_aborts(hass: HomeAssistant) -> None:

@@ -18,6 +18,9 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from aiohttp import ClientError
@@ -40,10 +43,13 @@ from .const import (
 )
 from .devices import room_id, tilt_room_ids, window_room_id
 
+# Masks the password as it's typed.
+PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
 DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_HOST): str,
-        vol.Required(CONF_PASSWORD, default=DEFAULT_PASSWORD): str,
+        vol.Required(CONF_PASSWORD, default=DEFAULT_PASSWORD): PASSWORD_SELECTOR,
     }
 )
 
@@ -57,7 +63,7 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Start a flow."""
 
         # Set by zeroconf discovery: the hub's address and name, and the
-        # password that worked (None until one has).
+        # factory password if the hub accepted it (None if it didn't).
         self._discovered_host: str | None = None
         self._discovered_name: str | None = None
         self._discovered_password: str | None = None
@@ -135,24 +141,16 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Already set up at this address: nothing to do, and no login needed.
         self._async_abort_entries_match({CONF_HOST: host})
 
-        # Find out which hub this is. Try the factory password, then the
-        # passwords of the hubs already set up, so a known hub at a new address
-        # is recognised even if its password was changed.
-        passwords = [DEFAULT_PASSWORD]
-        for entry in self._async_current_entries(include_ignore=False):
-            password = entry.data.get(CONF_PASSWORD)
-            if password and password not in passwords:
-                passwords.append(password)
-        for password in passwords:
-            error, hub_id = await self._async_validate(host, password)
-            if error == "invalid_auth":
-                continue
-            if error:
-                return self.async_abort(reason=error)
+        # Find out which hub this is. Only the factory password is tried: any
+        # device can announce this name, so it must never be sent a saved one.
+        # If it's rejected, the confirm step asks for the password.
+        error, hub_id = await self._async_validate(host, DEFAULT_PASSWORD)
+        if error is None:
             await self.async_set_unique_id(hub_id or host)
             self._async_update_moved_hub(host)
-            self._discovered_password = password
-            break
+            self._discovered_password = DEFAULT_PASSWORD
+        elif error != "invalid_auth":
+            return self.async_abort(reason=error)
 
         self._discovered_host = host
         self._discovered_name = name
@@ -160,22 +158,30 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return await self.async_step_zeroconf_confirm()
 
     @callback
-    def _async_update_moved_hub(self, host: str) -> None:
+    def _async_update_moved_hub(self, host: str, typed_password: str | None = None) -> None:
         """If the discovered hub is already set up, follow it to its new address.
 
-        Aborts the flow when the hub is known (or ignored).
+        Aborts the flow when the hub is known (or ignored). A device can claim
+        any hubId, so an entry with a changed password only moves when the user
+        typed the password for this address; otherwise its saved password would
+        be sent there.
         """
 
         for entry in self._async_current_entries(include_ignore=True):
             if entry.unique_id != self.unique_id:
                 continue
-            if entry.source != config_entries.SOURCE_IGNORE and entry.data.get(CONF_HOST) != host:
+            password = typed_password or entry.data.get(CONF_PASSWORD, DEFAULT_PASSWORD)
+            if (
+                entry.source != config_entries.SOURCE_IGNORE
+                and entry.data.get(CONF_HOST) != host
+                and (typed_password is not None or password == DEFAULT_PASSWORD)
+            ):
                 old_host = entry.data.get(CONF_HOST)
                 self.hass.config_entries.async_update_entry(
                     entry,
                     # The title is the address unless the user renamed it.
                     title=host if entry.title == old_host else entry.title,
-                    data={**entry.data, CONF_HOST: host},
+                    data={**entry.data, CONF_HOST: host, CONF_PASSWORD: password},
                 )
                 self.hass.config_entries.async_schedule_reload(entry.entry_id)
             raise data_entry_flow.AbortFlow("already_configured")
@@ -196,7 +202,9 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = error
             else:
                 await self.async_set_unique_id(hub_id or host, raise_on_progress=False)
-                self._async_update_moved_hub(host)
+                self._async_update_moved_hub(
+                    host, password if self._discovered_password is None else None
+                )
                 return self.async_create_entry(
                     title=host, data={CONF_HOST: host, CONF_PASSWORD: password}
                 )
@@ -204,7 +212,7 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         schema = (
             vol.Schema({})
             if self._discovered_password is not None
-            else vol.Schema({vol.Required(CONF_PASSWORD): str})
+            else vol.Schema({vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR})
         )
         return self.async_show_form(
             step_id="zeroconf_confirm",
@@ -245,7 +253,7 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required(
                         CONF_PASSWORD,
                         default=entry.data.get(CONF_PASSWORD, DEFAULT_PASSWORD),
-                    ): str
+                    ): PASSWORD_SELECTOR
                 }
             ),
             description_placeholders={"host": entry.data[CONF_HOST]},
