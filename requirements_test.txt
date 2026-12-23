@@ -1,2 +1,6 @@
 # Pins Home Assistant (the package's version is HA's); bump when moving to a newer HA.
 pytest-homeassistant==2026.12.1
+# HA 2026.12 needs habluetooth 7.x (its package_constraints.txt pins 7.2.1), but
+# pytest-homeassistant only pins it for its "bluetooth" extra, so pip otherwise
+# picks the newest, whose API the test fixtures don't match. Move with HA.
+habluetooth==7.2.1
