@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.components.cover import CoverEntityFeature
+from homeassistant.components.repairs import RepairsFlowManager, repairs_flow_manager
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_CLOSED, STATE_OPEN, STATE_UNKNOWN, EntityCategory
 from homeassistant.core import HomeAssistant, State
@@ -15,6 +16,7 @@ from homeassistant.helpers import (
     entity_registry as er,
     issue_registry as ir,
 )
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import (
     MockConfigEntry,
@@ -809,6 +811,68 @@ async def test_silent_blind_raises_a_repair_until_it_answers(
 
     assert hass.states.get(STUDY_RESPONDING).state == "on"
     assert issue(hass, NOT_RESPONDING_ISSUE) is None
+
+
+async def fix_flow(hass: HomeAssistant, issue_id: str) -> tuple[RepairsFlowManager, dict]:
+    assert await async_setup_component(hass, "repairs", {})
+    manager = repairs_flow_manager(hass)
+    result = await manager.async_init(DOMAIN, context={"issue_id": issue_id})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "confirm"
+    assert result["description_placeholders"] == {"name": "Study - Id 3cce"}
+    return manager, result
+
+
+async def raise_not_responding(hass: HomeAssistant, mock_api: MagicMock) -> None:
+    mock_api.async_search_window.side_effect = NormanBlindsNoAnswerError("search timeout")
+    with pytest.raises(HomeAssistantError):
+        await press(hass, "button.study_id_3cce_refresh_battery")
+    assert issue(hass, NOT_RESPONDING_ISSUE).is_fixable
+
+
+async def test_repair_asks_the_blind_again(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    await raise_not_responding(hass, mock_api)
+    manager, result = await fix_flow(hass, NOT_RESPONDING_ISSUE)
+
+    # Still silent: the form stays, with an error.
+    result = await manager.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "no_answer"}
+    assert issue(hass, NOT_RESPONDING_ISSUE) is not None
+
+    # The hub is busy: says nothing about the blind.
+    mock_api.async_search_window.side_effect = NormanBlindsGatewayBusyError("busy")
+    result = await manager.async_configure(result["flow_id"], {})
+    assert result["errors"] == {"base": "cannot_connect"}
+
+    mock_api.async_search_window.side_effect = None
+    mock_api.async_search_window.return_value = {"battery": 90}
+    polls = mock_api.async_get_combined_state.await_count
+    result = await manager.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_api.async_search_window.await_args.args == (15566,)
+    assert mock_api.async_get_combined_state.await_count > polls
+    assert hass.states.get(STUDY_RESPONDING).state == "on"
+    assert issue(hass, NOT_RESPONDING_ISSUE) is None
+
+
+async def test_repair_needs_the_integration_running(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    await raise_not_responding(hass, mock_api)
+    manager, result = await fix_flow(hass, NOT_RESPONDING_ISSUE)
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+    result = await manager.async_configure(result["flow_id"], {})
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "not_loaded"
 
 
 async def test_busy_hub_says_nothing_about_the_blind(

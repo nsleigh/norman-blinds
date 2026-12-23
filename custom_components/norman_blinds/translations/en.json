@@ -78,7 +78,21 @@
   "issues": {
     "blind_not_responding": {
       "title": "{name} isn't answering the hub",
-      "description": "The hub asked {name} for its status and the motor didn't answer. It may still move, but its battery, signal and position in Home Assistant are whatever the hub last heard, which may be out of date.\n\nTry, in order: reboot the motor (hold its button 3 seconds off, 3 seconds on), check it's paired to the right groups on its remote, then run a manual search on the hub. Press the blind's Refresh battery button to check again; this repair goes away once it answers."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} isn't answering the hub",
+            "description": "The hub asked {name} for its status and the motor didn't answer. It may still move, but its battery, signal and position in Home Assistant are whatever the hub last heard, which may be out of date.\n\nA single missed check is common, so first ask it again: select **Submit** and the hub asks the motor for its status, which takes about 10 seconds. The blind doesn't move, and this repair goes away once it answers.\n\nIf it still doesn't answer, try in order: reboot the motor (hold its button 3 seconds off, 3 seconds on), check it's paired to the right groups on its remote, then run a manual search on the hub. Then select **Submit** again."
+          }
+        },
+        "error": {
+          "no_answer": "The motor still didn't answer. Try the steps above, then select Submit again.",
+          "cannot_connect": "Couldn't reach the Norman hub, so the motor wasn't asked. Try again in a minute."
+        },
+        "abort": {
+          "not_loaded": "The Norman Blinds integration isn't running, so the blind can't be asked. Reload it and try again."
+        }
+      }
     },
     "hub_empty": {
       "title": "The Norman hub reports no rooms or blinds",

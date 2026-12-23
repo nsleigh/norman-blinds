@@ -156,7 +156,9 @@ class NormanBlindsDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.hass,
                 DOMAIN,
                 issue_id,
-                is_fixable=False,
+                # The fix flow (repairs.py) asks the blind again.
+                is_fixable=True,
+                data={"entry_id": self.config_entry.entry_id, "window_id": window_id},
                 severity=ir.IssueSeverity.WARNING,
                 translation_key=ISSUE_BLIND_NOT_RESPONDING,
                 translation_placeholders={"name": self.window_name(window_id)},
