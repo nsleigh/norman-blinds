@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from ipaddress import ip_address
 from typing import Any
 
 import voluptuous as vol
@@ -52,6 +53,22 @@ DATA_SCHEMA = vol.Schema(
         vol.Required(CONF_PASSWORD, default=DEFAULT_PASSWORD): PASSWORD_SELECTOR,
     }
 )
+
+
+def _bare_host(host: str) -> str:
+    """Return a saved host without any scheme, port, path or trailing dot, in lower case."""
+
+    return host.split("://")[-1].split("/")[0].split(":")[0].rstrip(".").lower()
+
+
+def _is_ip(host: str) -> bool:
+    """Return True if a saved host is an IP address rather than a name."""
+
+    try:
+        ip_address(_bare_host(host))
+    except ValueError:
+        return False
+    return True
 
 
 class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -143,6 +160,11 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="not_ipv4_address")
         # Already set up at this address: nothing to do, and no login needed.
         self._async_abort_entries_match({CONF_HOST: host})
+        # Or set up by the name it announces, which follows the hub by itself.
+        announced = _bare_host(discovery_info.hostname)
+        for entry in self._async_current_entries(include_ignore=False):
+            if _bare_host(entry.data.get(CONF_HOST, "")) == announced:
+                return self.async_abort(reason="already_configured")
 
         # Find out which hub this is. Only the factory password is tried: any
         # device can announce this name, so it must never be sent a saved one.
@@ -167,7 +189,8 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         Aborts the flow when the hub is known (or ignored). A device can claim
         any hubId, so an entry with a changed password only moves when the user
         typed the password for this address; otherwise its saved password would
-        be sent there.
+        be sent there. An entry set up by name keeps the name, unless the user
+        typed the password here.
         """
 
         for entry in self._async_current_entries(include_ignore=True):
@@ -177,7 +200,10 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if (
                 entry.source != config_entries.SOURCE_IGNORE
                 and entry.data.get(CONF_HOST) != host
-                and (typed_password is not None or password == DEFAULT_PASSWORD)
+                and (
+                    typed_password is not None
+                    or (password == DEFAULT_PASSWORD and _is_ip(entry.data.get(CONF_HOST, "")))
+                )
             ):
                 old_host = entry.data.get(CONF_HOST)
                 self.hass.config_entries.async_update_entry(

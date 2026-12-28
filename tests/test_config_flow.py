@@ -406,6 +406,48 @@ async def test_zeroconf_same_address_needs_no_login(
     validate.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "host",
+    ["NORMANHUB_9DDD2D.local", "normanhub_9ddd2d.local.", "http://NORMANHUB_9DDD2D.local"],
+)
+async def test_zeroconf_keeps_the_announced_name(hass: HomeAssistant, host: str) -> None:
+    """A hub set up by its .local name isn't switched to its IP address, or logged in to."""
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, title=host, unique_id=HUB_ID, data={CONF_HOST: host, CONF_PASSWORD: PASSWORD}
+    )
+    entry.add_to_hass(hass)
+    validate = AsyncMock(return_value=combined_state())
+    with patch(VALIDATE, validate):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery()
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert (entry.data[CONF_HOST], entry.title) == (host, host)
+    validate.assert_not_called()
+
+
+async def test_zeroconf_keeps_another_name(hass: HomeAssistant) -> None:
+    """Nor is one set up by a name of the user's own, recognised by its hubId."""
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="blinds.lan",
+        unique_id=HUB_ID,
+        data={CONF_HOST: "blinds.lan", CONF_PASSWORD: PASSWORD},
+    )
+    entry.add_to_hass(hass)
+    with patch(VALIDATE, AsyncMock(return_value=combined_state())):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=discovery()
+        )
+
+    assert result["reason"] == "already_configured"
+    assert (entry.data[CONF_HOST], entry.title) == ("blinds.lan", "blinds.lan")
+
+
 def changed_password_entry(hass: HomeAssistant) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN, title=HOST, unique_id=HUB_ID, data={CONF_HOST: HOST, CONF_PASSWORD: "changed"}
