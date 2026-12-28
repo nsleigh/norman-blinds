@@ -10,7 +10,7 @@ paths:
 ## Hub API quirks
 
 Key quirks of the hub API that shape the code:
-- Auth is cookie-session based via `GatewayLogin` with a fixed password (`123456789` unless changed) — not a real credential.
+- Auth is cookie-session based via `GatewayLogin` with a fixed password (`123456789` unless changed) — not a real credential. Each client gets its own web session from `async_create_hub_session()` in api.py (one per config entry, a temporary one per config flow check), never HA's shared one, with a cookie jar that keeps cookies from IP address hosts.
 - The hub sometimes returns HTTP 401 on session expiry, but other times returns HTTP 200 with `{"error": -2}` in the body instead. `api.py`'s `_request` handles both by forcing re-login and retrying once.
 - `RemoteControl` is fire-and-forget: no `errorCode` (or `0`) means accepted, any other `errorCode` means the hub rejected the command. `_request` raises `NormanBlindsCommandError` (after one re-login for `-13`), and entities run commands through `coordinator.async_command()`, which turns API errors into `HomeAssistantError` so the user sees the failure.
 - During its scheduled jobs the hub may answer `GatewayLogin` with HTTP 500, or with HTTP 200 and `{"errorCode": -15}`. Both are transient: login retries them and they must never surface as `NormanBlindsAuthError`, which would stop polling and force a reauth. Only the errorCodes in `AUTH_LOGIN_ERROR_CODES` (const.py, currently `-1`, a wrong password) count as a rejected login; every other nonzero code is treated as the hub being busy. (Disassembly of the hub binary, see API.md, showed `-1` is the password mismatch; the older `-13` is actually "missing `app_version`", which the client always sends.)

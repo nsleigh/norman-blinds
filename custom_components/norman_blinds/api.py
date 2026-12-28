@@ -4,7 +4,16 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from aiohttp import ClientConnectionError, ClientResponseError, ClientSession, ClientTimeout
+from aiohttp import (
+    ClientConnectionError,
+    ClientResponseError,
+    ClientSession,
+    ClientTimeout,
+    CookieJar,
+)
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from .const import (
     ALLOWED_POSITIONS,
@@ -49,6 +58,19 @@ class NormanBlindsCommandError(NormanBlindsApiError):
 
 class NormanBlindsNoAnswerError(NormanBlindsCommandError):
     """Raised when the hub asked a blind for its status and the motor didn't answer."""
+
+
+@callback
+def async_create_hub_session(hass: HomeAssistant, *, auto_cleanup: bool = True) -> ClientSession:
+    """Return a web session for one client, so its login cookie is shared with nothing else.
+
+    unsafe=True keeps cookies from a hub addressed by IP, which aiohttp otherwise drops.
+    With auto_cleanup=False the caller must detach() the session when done.
+    """
+
+    return async_create_clientsession(
+        hass, auto_cleanup=auto_cleanup, cookie_jar=CookieJar(unsafe=True)
+    )
 
 
 class NormanBlindsApiClient:

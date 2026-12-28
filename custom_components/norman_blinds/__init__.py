@@ -5,10 +5,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_change
 
-from .api import NormanBlindsApiClient, hub_id_from
+from .api import NormanBlindsApiClient, async_create_hub_session, hub_id_from
 from .const import (
     CONF_DAILY_CHECK,
     CONF_HOST,
@@ -33,7 +32,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data.setdefault(DOMAIN, {})
 
-    session = async_get_clientsession(hass)
+    # Closed by Home Assistant when the entry unloads.
+    session = async_create_hub_session(hass)
     api = NormanBlindsApiClient(
         session,
         entry.data[CONF_HOST],
