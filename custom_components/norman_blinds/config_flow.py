@@ -10,7 +10,6 @@ from homeassistant import config_entries, data_entry_flow
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PASSWORD
 from homeassistant.core import callback
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.helpers.selector import (
     BooleanSelector,
@@ -30,6 +29,7 @@ from .api import (
     NormanBlindsApiClient,
     NormanBlindsApiError,
     NormanBlindsAuthError,
+    async_create_hub_session,
     hub_id_from,
 )
 from .const import (
@@ -81,7 +81,8 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         Return (error key or None, the hub's hubId or None if it reports none).
         """
 
-        client = NormanBlindsApiClient(async_get_clientsession(self.hass), host, password)
+        session = async_create_hub_session(self.hass, auto_cleanup=False)
+        client = NormanBlindsApiClient(session, host, password)
         try:
             await client.async_get_combined_state()
         except NormanBlindsAuthError:
@@ -90,6 +91,8 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return "cannot_connect", None
         except Exception:  # pylint: disable=broad-except
             return "unknown", None
+        finally:
+            session.detach()
         return None, hub_id_from(client.gateway_info)
 
     @staticmethod
