@@ -719,6 +719,7 @@ This integration shows covers in tilt rooms as tilt in HA rather than position: 
 | HTTP `401`/`403` | `GatewayLogin` | Credentials rejected. | Auth failure. **[observed]** |
 | HTTP `500` | `GatewayLogin` | Busy (scheduled job) or stuck CGI. | Retry up to 3 times, 5 s apart. If it persists, the hub needs a restart. **[observed] [ref]** |
 | `{"error": -2}` with HTTP `200` | data endpoints | Session expired, reported without a 401. | Force a new login and retry once. **[observed]** |
+| `{"errorCode": -2}` with HTTP `200` | `getRoomInfo` | Sent without a session cookie (tested 2026-12-28). | Log in, and send the cookie back. **[observed]** |
 | `errorCode: -1` | `GatewayLogin` | Wrong password (doesn't match `/var/www/cgi-bin/.pw`). | Auth failure. **[observed]** |
 | `errorCode: -12` | `GatewayLogin` | Stuck. A reload doesn't clear it. | Power-cycle the hub. **[observed]** |
 | `errorCode: -13` | `GatewayLogin` | `app_version` missing or unparseable — the hub logs `Invalid APP version!`. **Not** a password/session error. | Send a valid `app_version`. **[observed]** |
