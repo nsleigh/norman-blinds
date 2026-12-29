@@ -74,7 +74,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     async def _async_daily_check(_now: object) -> None:
-        # Read the option each time, so turning it on or off needs no reload.
         if entry.options.get(CONF_DAILY_CHECK, False):
             await coordinator.async_daily_check()
 

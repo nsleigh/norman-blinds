@@ -70,13 +70,6 @@ async def async_setup_entry(
 
     coordinator.async_add_listener(_handle_coordinator_update)
 
-    async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-        # The tilt rooms option may have changed: re-apply it to every cover
-        # from the data already polled, without a reload.
-        coordinator.async_update_listeners()
-
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
-
 
 POSITION_FEATURES = (
     CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.SET_POSITION

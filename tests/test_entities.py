@@ -432,7 +432,7 @@ async def test_options_flow_tilt_rooms_default_from_style(
     assert _schema_default(result, CONF_TILT_ROOMS) == [str(STUDY_ID)]
 
 
-async def test_options_flow_tilt_rooms_apply_without_reload(
+async def test_options_flow_tilt_rooms_apply(
     hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
 ) -> None:
     await setup_integration(hass, config_entry)
@@ -445,8 +445,8 @@ async def test_options_flow_tilt_rooms_apply_without_reload(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.options[CONF_TILT_ROOMS] == sorted([str(STUDY_ID), str(LIVING_ID)])
 
-    # Applied straight away, from the data already polled.
-    assert mock_api.async_get_combined_state.await_count == polls
+    # Applied straight away, by one reload.
+    assert mock_api.async_get_combined_state.await_count == polls + 1
     for entity_id in ("cover.living_room", "cover.living_room_bay"):
         attrs = hass.states.get(entity_id).attributes
         assert "current_position" not in attrs
@@ -464,6 +464,40 @@ async def test_options_flow_tilt_rooms_apply_without_reload(
     await _set_options(hass, config_entry, **{CONF_TILT_ROOMS: []})
     assert config_entry.options[CONF_TILT_ROOMS] == []
     assert "current_position" in hass.states.get("cover.study").attributes
+
+
+async def test_unchanged_options_dont_reload(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    await setup_integration(hass, config_entry)
+    options = {CONF_TILT_ROOMS: [str(STUDY_ID)]}
+    await _set_options(hass, config_entry, **options)
+    polls = mock_api.async_get_combined_state.await_count
+
+    await _set_options(hass, config_entry, **options)
+    assert mock_api.async_get_combined_state.await_count == polls
+
+
+async def test_reconfigure_reloads_without_a_warning(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """HA warns if an entry with an update listener is reloaded by its flow."""
+
+    await setup_integration(hass, config_entry)
+    before = hass.data[DOMAIN][config_entry.entry_id]["api"]
+
+    result = await config_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"host": "192.168.1.60", "password": "123456789"}
+    )
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "reconfigure_successful"
+    assert hass.data[DOMAIN][config_entry.entry_id]["api"] is not before
+    assert "update listener" not in caplog.text
 
 
 async def test_command_updates_state_then_polls(

@@ -8,7 +8,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant import config_entries, data_entry_flow
-from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import CONF_HOST, CONF_PASSWORD
 from homeassistant.core import callback
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
@@ -87,7 +87,7 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlowWithReload:
         """Return the options flow."""
 
         return NormanBlindsOptionsFlow()
@@ -337,8 +337,11 @@ class NormanBlindsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-class NormanBlindsOptionsFlow(OptionsFlow):
-    """Options: the Favorite position and which rooms have tilt shutters."""
+class NormanBlindsOptionsFlow(OptionsFlowWithReload):
+    """Options: the Favorite position and which rooms have tilt shutters.
+
+    Changed options reload the entry, so don't also add an update listener to it.
+    """
 
     def _known_rooms(self) -> list[dict[str, Any]]:
         """Return the rooms from the last poll (empty if the entry isn't loaded)."""
