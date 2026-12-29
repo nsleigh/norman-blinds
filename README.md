@@ -8,7 +8,7 @@ A Home Assistant integration for the **Gen 1** Norman Blinds hub. It talks to th
 
 <p align="center">
   <a href="https://github.com/nsleigh/norman-blinds/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/nsleigh/norman-blinds?label=release&color=3b6fd6"></a>
-  <a href="https://github.com/hacs/integration"><img alt="HACS" src="https://img.shields.io/badge/HACS-custom-orange"></a>
+  <a href="https://www.home-assistant.io/integrations/marketplace/"><img alt="Home Assistant Marketplace" src="https://img.shields.io/badge/Marketplace-default-orange"></a>
   <a href="https://github.com/nsleigh/norman-blinds/actions/workflows/tests.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/nsleigh/norman-blinds/tests.yml?branch=main&label=Tests&logo=github"></a>
   <a href="https://github.com/nsleigh/norman-blinds/actions/workflows/validate.yml"><img alt="Validate" src="https://img.shields.io/github/actions/workflow/status/nsleigh/norman-blinds/validate.yml?branch=main&label=Validate&logo=github"></a>
   <a href="https://www.home-assistant.io/"><img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2026.12%2B-7e57c2"></a>
@@ -45,14 +45,15 @@ New blinds and rooms added to the hub show up in HA without a restart.
 Requires Home Assistant 2026.12.0 or later.
 
 <!-- ha-marketplace:exclude-start -->
-### Home Assistant Marketplace (HACS)
+### Home Assistant Marketplace (formerly HACS)
 
-The Home Assistant Marketplace (still widely known as HACS) is where custom integrations are installed. This one isn't in the default Marketplace yet, so add it as a custom repository:
+Norman Blinds is in the Home Assistant Marketplace, so there's no repository to add:
 
-[![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=nsleigh&repository=norman-blinds&category=integration)
+1. In Home Assistant, go to **Settings → Marketplace** and search for **Norman Blinds**, or use this button:
 
-1. Click the button above (it opens HACS with this repository pre-filled), or in Home Assistant open **HACS → ⋮ → Custom repositories** and add `https://github.com/nsleigh/norman-blinds` with type **Integration**.
-2. Open **Norman Blinds** in HACS, download it, then restart Home Assistant.
+   [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=nsleigh&repository=norman-blinds&category=integration)
+
+2. Open it and select **Install**, then restart Home Assistant.
 3. Add the integration (below).
 
 ### Manual
