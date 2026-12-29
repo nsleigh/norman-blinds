@@ -19,7 +19,7 @@ A Home Assistant integration for the **Gen 1** Norman Blinds hub. It talks to th
 
 For help with setup, or to report a problem, please [open an issue](https://github.com/nsleigh/norman-blinds/issues). For problems, include the [diagnostics download](#troubleshooting) if you can.
 
-All the HA code for this was generated with AI (Codex and Claude). It works, but might not be best practice.
+All the HA code for this was generated with AI (Claude and initially Codex). It works, but might not be best practice.
 
 Also see https://github.com/Herbertmt978/Norman-HA-Integration for an alternative version that supports Gen 1 and Gen 2 hubs.
 
