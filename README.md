@@ -17,7 +17,7 @@ A Home Assistant integration for the **Gen 1** Norman Blinds hub. It talks to th
   <a href="https://github.com/nsleigh/norman-blinds/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/nsleigh/norman-blinds?style=flat&label=stars&color=c9a227"></a>
 </p>
 
-If you stumble across this and want help setting it up, raise an issue.
+For help with setup, or to report a problem, please [open an issue](https://github.com/nsleigh/norman-blinds/issues). For problems, include the [diagnostics download](#troubleshooting) if you can.
 
 All the HA code for this was generated with AI (Codex and Claude). It works, but might not be best practice.
 
